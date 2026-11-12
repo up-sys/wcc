@@ -1,5 +1,7 @@
 # Website Certificate Checker
 
+Building from source requires the .NET 11 SDK (11.0.100 or later).
+
 ```cli
 $ wcc google.com apple.com amazon.com facebook.com x.com
 https://amazon.com    Expiration date: 2027-04-06  Remaining days: 156  Issuer: DigiCert Inc           IPv4 TLS 1.3  IPv6 N/A      DNSSEC unsigned
@@ -41,7 +43,7 @@ supports. Failed checks show the IP protocol name and `N/A` in red
 `N/A` is padded to the same width as the SSL/TLS version. IPv4 and IPv6
 use separate aligned columns, keeping the protocol names aligned in every row.
 
-On macOS, wcc enables the .NET 10 Network.framework TLS backend at startup,
+On macOS, wcc enables the Network.framework TLS backend introduced in .NET 10 at startup,
 before any certificate or DNSSEC checks:
 
 ```csharp

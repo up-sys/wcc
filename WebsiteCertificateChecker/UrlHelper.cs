@@ -15,7 +15,7 @@ public static class UrlHelper
         while (reader.ReadLine() is { } line)
         {
             if (line == string.Empty) continue;
-            urls.Add(GetValidUrl(line.ToLower()));
+            urls.Add(GetValidUrl(line.ToLowerInvariant()));
         }
 
         return urls;

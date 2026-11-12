@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Authentication;
 
 namespace WebsiteCertificateChecker;
@@ -19,7 +20,7 @@ public class CertificateInfo
     public bool? CertificatesMatch { get; init; }
     public DnssecStatus Dnssec { get; init; }
 
-    private string ExpirationDateFormatted => ExpirationDate?.ToString("yyyy-MM-dd") ?? "N/A";
+    private string ExpirationDateFormatted => ExpirationDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "N/A";
     private int DaysRemainingToExpire => (ExpirationDate.GetValueOrDefault() - DateTime.Now).Days;
     private ConsoleColor TextColor => DaysRemainingToExpire switch
     {
