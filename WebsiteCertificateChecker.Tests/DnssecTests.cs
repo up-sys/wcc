@@ -27,7 +27,7 @@ public class DnssecTests
     public async Task CombinesResolverResponses(DnssecStatus expected, string ipv4Response, string ipv6Response)
     {
         using var client = new HttpClient(new StubResolver(ipv4Response, ipv6Response));
-        var status = await DnssecChecker.GetStatusAsync("example.com", client, CancellationToken.None);
+        var status = await DnssecChecker.GetStatusAsync("example.com", client, TestContext.Current.CancellationToken);
         Assert.Equal(expected, status);
     }
     private sealed class StubResolver(string ipv4Response, string ipv6Response) : HttpMessageHandler

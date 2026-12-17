@@ -38,7 +38,8 @@ public class TlsTests
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2),
             DateTimeOffset.UtcNow.AddDays(expired ? -1 : 1));
 
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var server = ServeCertificateAsync(listener, certificate, timeout.Token);
