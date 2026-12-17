@@ -2,17 +2,16 @@ using System.CommandLine;
 
 namespace WebsiteCertificateChecker;
 
-public class AppConfig
+internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays, bool ShowElapsedTime)
 {
-    public List<string> Urls { get; private set; } = [];
-    public int? ShowRemainingDays { get; private set; }
-    public bool ShowElapsedTime { get; private set; }
-
-    public AppConfig(string[] args)
+    internal static int Parse(string[] args, TextWriter error, out AppConfig? config)
     {
-        if (args.Length == 0) ExitWithMessage("Nothing to do. Try to use -h or --help for help.");
-
-        var exit = true;
+        config = null;
+        if (args.Length == 0)
+        {
+            error.WriteLine("Nothing to do. Try to use -h or --help for help.");
+            return 1;
+        }
 
         var urlsArgument = new Argument<string[]>("urls")
         {
@@ -20,7 +19,7 @@ public class AppConfig
         };
         var fileOption = new Option<FileInfo>("--file", "-f")
         {
-            Description = "Get urls from file"
+            Description = "Get URLs from file"
         };
         var elapsedTimeOption = new Option<bool>("--elapsed-time", "-t")
         {
@@ -28,7 +27,7 @@ public class AppConfig
         };
         var remainingDaysOption = new Option<int?>("--remaining-days", "-d")
         {
-            Description = "Show only certificates that expire in _ days"
+            Description = "Show certificates expiring within this many calendar days"
         };
 
         var rootCommand = new RootCommand("Website Certificate Checker")
@@ -39,38 +38,63 @@ public class AppConfig
             remainingDaysOption
         };
 
+        AppConfig? parsedConfig = null;
         rootCommand.SetAction(parseResult =>
         {
-            exit = false;
-
-            ShowElapsedTime = parseResult.GetValue(elapsedTimeOption);
-            ShowRemainingDays = parseResult.GetValue(remainingDaysOption);
-
             var file = parseResult.GetValue(fileOption);
-            var urls = parseResult.GetRequiredValue(urlsArgument);
+            var arguments = parseResult.GetRequiredValue(urlsArgument);
+            List<Uri> urls = [];
 
-            Urls = file != null ? UrlHelper.GetUrlsFromFile(file.FullName) : GetUrlsFromArgs(urls);
+            try
+            {
+                if (file != null)
+                {
+                    urls = UrlHelper.GetUrlsFromFile(file.FullName);
+                }
+                else
+                {
+                    for (var index = 0; index < arguments.Length; index++)
+                    {
+                        if (!UrlHelper.TryParse(arguments[index], out var url))
+                        {
+                            error.WriteLine($"Invalid URL in argument {index + 1}.");
+                            return 1;
+                        }
 
-            if (Urls.Count == 0) ExitWithMessage("No valid URL found.");
+                        urls.Add(url);
+                    }
+                }
+            }
+            catch (FormatException exception)
+            {
+                error.WriteLine(exception.Message);
+                return 1;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                var message = exception switch
+                {
+                    FileNotFoundException or DirectoryNotFoundException => "URL file not found",
+                    UnauthorizedAccessException => "Access denied to URL file",
+                    _ => "Could not read URL file"
+                };
+                error.WriteLine($"{message}: '{file?.FullName}'.");
+                return 1;
+            }
+
+            if (urls.Count == 0)
+            {
+                error.WriteLine("No valid URL found.");
+                return 1;
+            }
+
+            parsedConfig = new AppConfig(urls, parseResult.GetValue(remainingDaysOption),
+                parseResult.GetValue(elapsedTimeOption));
+            return 0;
         });
 
-        var parseResult = rootCommand.Parse(args);
-        var exitCode = parseResult.Invoke();
-
-        if (exit)
-        {
-            Environment.Exit(exitCode);
-        }
-    }
-
-    private static void ExitWithMessage(string message)
-    {
-        Console.WriteLine(message);
-        Environment.Exit(1);
-    }
-
-    private static List<string> GetUrlsFromArgs(string[] args)
-    {
-        return [.. args.Select(UrlHelper.GetValidUrl)];
+        var exitCode = rootCommand.Parse(args).Invoke(new InvocationConfiguration { Error = error });
+        config = parsedConfig;
+        return exitCode;
     }
 }

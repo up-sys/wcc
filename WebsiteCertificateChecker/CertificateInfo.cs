@@ -3,102 +3,103 @@ using System.Security.Authentication;
 
 namespace WebsiteCertificateChecker;
 
-public class CertificateInfo
+internal sealed record CertificateDetails(
+    string Issuer, DateTime ExpirationUtc, string Fingerprint, bool UntrustedIssuer);
+
+internal sealed record TlsCheck(
+    CertificateDetails? Certificate = null, SslProtocols? Protocol = null, string? Failure = null);
+
+internal sealed record CertificateInfo(Uri Url, TlsCheck Primary, TlsCheck? IPv6, DnssecStatus Dnssec)
 {
-    private const string UnsupportedProtocol = " N/A";
-    private const int ProtocolInfoWidth = 8;
-
-    public string Url { get; init; } = null!;
-    public string? Issuer { get; init; }
-    public bool IsIssuerTrusted { get; init; } = true;
-    public DateTime? ExpirationDate { get; init; }
-
-    public bool? IPv4Success { get; init; }
-    public bool? IPv6Success { get; init; }
-    public SslProtocols? IPv4SslProtocol { get; init; }
-    public SslProtocols? IPv6SslProtocol { get; init; }
-    public bool? CertificatesMatch { get; init; }
-    public DnssecStatus Dnssec { get; init; }
-
-    private string ExpirationDateFormatted => ExpirationDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "N/A";
-    private int DaysRemainingToExpire => (ExpirationDate.GetValueOrDefault() - DateTime.Now).Days;
-    private ConsoleColor TextColor => DaysRemainingToExpire switch
+    internal CertificateDetails? EarliestCertificate
     {
-        < 14 => ConsoleColor.Red,
-        < 30 => ConsoleColor.Yellow,
-        _ => ConsoleColor.Green
-    };
-
-    private static string FormatProtocol(SslProtocols? sslProtocol)
-    {
-        var version = sslProtocol?.ToString() switch
+        get
         {
-            "Ssl2" => "SSL 2.0",
-            "Ssl3" => "SSL 3.0",
-            "Tls" => "TLS 1.0",
-            "Tls11" => "TLS 1.1",
-            "Tls12" => "TLS 1.2",
-            "Tls13" => "TLS 1.3",
-            null => null,
-            var other => other
-        };
-
-        return version == null ? string.Empty : $" {version}";
+            var first = Primary.Certificate;
+            var second = IPv6?.Certificate;
+            return first == null || second?.ExpirationUtc < first.ExpirationUtc ? second : first;
+        }
     }
 
-    private static Text FormatProtocolText(SslProtocols? sslProtocol)
+    internal DateTime? ExpirationDate => EarliestCertificate?.ExpirationUtc.ToLocalTime();
+
+    internal int? RemainingDays(DateOnly today) => ExpirationDate is { } date
+        ? DateOnly.FromDateTime(date).DayNumber - today.DayNumber
+        : null;
+
+    internal bool MatchesExpirationFilter(DateOnly today, int? limit) =>
+        limit == null || RemainingDays(today) is not { } days || days <= limit.Value;
+
+    private static Text FormatProtocolText(SslProtocols protocol)
     {
-        ConsoleColor? color = sslProtocol?.ToString() switch
+        var (version, color) = protocol.ToString() switch
         {
-            "Ssl2" or "Ssl3" or "Tls" or "Tls11" => ConsoleColor.Red,
-            "Tls12" => ConsoleColor.Yellow,
-            "Tls13" => ConsoleColor.Green,
-            _ => null
+            "Ssl2" => ("SSL 2.0", ConsoleColor.Red),
+            "Ssl3" => ("SSL 3.0", ConsoleColor.Red),
+            "Tls" => ("TLS 1.0", ConsoleColor.Red),
+            "Tls11" => ("TLS 1.1", ConsoleColor.Red),
+            "Tls12" => ("TLS 1.2", ConsoleColor.Yellow),
+            "Tls13" => ("TLS 1.3", ConsoleColor.Green),
+            var other => (other, (ConsoleColor?)null)
         };
 
-        return new Text(FormatProtocol(sslProtocol).PadRight(ProtocolInfoWidth), color);
+        return new Text(version, color);
     }
 
-    public Row ToRow()
+    private static Text FormatCheck(string label, TlsCheck check)
+    {
+        if (check.Failure is { } reason) return new Text($"{label} {reason}", ConsoleColor.Red);
+
+        return new Text(label, ConsoleColor.Green) + " " + FormatProtocolText(check.Protocol.GetValueOrDefault());
+    }
+
+    internal Row ToRow(DateOnly today)
     {
         var row = new Row();
+        row.AddCell(Url.OriginalString);
 
-        row.AddCell(Url);
-        row.AddCell("Expiration date: " + new Text($"{ExpirationDateFormatted}", TextColor));
-
-        if (ExpirationDate != null)
+        var remainingDays = RemainingDays(today);
+        var color = remainingDays switch
         {
-            row.AddCell("Remaining days: " + new Text($"{DaysRemainingToExpire}", TextColor));
+            null or < 14 => ConsoleColor.Red,
+            < 30 => ConsoleColor.Yellow,
+            _ => ConsoleColor.Green
+        };
+        var expiration = ExpirationDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "N/A";
+        row.AddCell("Expiration date: " + new Text(expiration, color));
+        if (remainingDays is { } days)
+        {
+            row.AddCell("Remaining days: " + new Text(days.ToString(CultureInfo.InvariantCulture), color));
         }
         else
         {
             row.AddEmpty();
         }
 
-        if (Issuer != null)
+        if (EarliestCertificate is { } certificate)
         {
-            row.AddCell(IsIssuerTrusted
-                ? $"Issuer: {Issuer}"
-                : "Issuer: " + new Text($"NOT TRUSTED {Issuer}", ConsoleColor.Red));
+            row.AddCell(certificate.UntrustedIssuer
+                ? "Issuer: " + new Text($"NOT TRUSTED {certificate.Issuer}", ConsoleColor.Red)
+                : $"Issuer: {certificate.Issuer}");
         }
         else
         {
             row.AddEmpty();
         }
 
-        if (IPv4Success.HasValue && IPv6Success.HasValue)
+        if (IPv6 == null)
         {
-            row.AddCell(new Text("IPv4", IPv4Success.Value ? ConsoleColor.Green : ConsoleColor.Red)
-                        + (IPv4Success.Value
-                            ? FormatProtocolText(IPv4SslProtocol)
-                            : new Text(UnsupportedProtocol.PadRight(ProtocolInfoWidth), ConsoleColor.Red)));
-
-            var ipv6 = new Text("IPv6", IPv6Success.Value ? ConsoleColor.Green : ConsoleColor.Red)
-                       + (IPv6Success.Value
-                           ? FormatProtocolText(IPv6SslProtocol)
-                           : new Text(UnsupportedProtocol.PadRight(ProtocolInfoWidth), ConsoleColor.Red));
-
-            if (CertificatesMatch == false)
+            // The negotiated TLS version already includes the protocol name.
+            row.AddCell(Primary.Protocol is { } protocol
+                ? FormatProtocolText(protocol)
+                : FormatCheck("TLS", Primary));
+        }
+        else
+        {
+            row.AddCell(FormatCheck("IPv4", Primary));
+            var ipv6 = FormatCheck("IPv6", IPv6);
+            if (Primary.Certificate is { } ipv4Certificate && IPv6.Certificate is { } ipv6Certificate &&
+                ipv4Certificate.Fingerprint != ipv6Certificate.Fingerprint)
             {
                 ipv6 += " " + new Text("Certificates differ", ConsoleColor.Red);
             }

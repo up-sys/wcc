@@ -1,44 +1,57 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace WebsiteCertificateChecker;
 
-public static class UrlHelper
+internal static class UrlHelper
 {
-    public static List<string> GetUrlsFromFile(string path)
+    internal static List<Uri> GetUrlsFromFile(string path)
     {
-        var urls = new List<string>();
-
-        if (!File.Exists(path))
+        var urls = new List<Uri>();
+        var lineNumber = 0;
+        foreach (var line in File.ReadLines(path))
         {
-            ExitWithMessage($"File {path} not found.");
-        }
+            lineNumber++;
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            if (!TryParse(line, out var url))
+            {
+                throw new FormatException($"Invalid URL in '{path}' at line {lineNumber}.");
+            }
 
-        using var reader = new StreamReader(path);
-        while (reader.ReadLine() is { } line)
-        {
-            if (line == string.Empty) continue;
-            urls.Add(GetValidUrl(line.ToLowerInvariant()));
+            urls.Add(url);
         }
 
         return urls;
     }
 
-    public static string GetValidUrl(string url)
+    internal static bool TryParse(string input, [NotNullWhen(true)] out Uri? url)
     {
-        if (Uri.TryCreate(url, UriKind.Absolute, out _))
+        url = null;
+        var text = input.Trim();
+        if (text.Length == 0 || text.Contains('\\') || text.Any(char.IsControl)) return false;
+
+        if (text.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
         {
-            return url.StartsWith("http://") ? url.Replace("http://", "https://") : url;
+            text = "https://" + text[7..];
+        }
+        else if (!text.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            // A bare hostname can include a port and a path.
+            text = "https://" + text;
         }
 
-        if (url.Contains('.'))
-        {
-            return url.Insert(0, "https://");
-        }
-        ExitWithMessage($"Invalid URL: {url}");
-        return url;
-    }
+        var authority = text.AsSpan(8);
+        var end = authority.IndexOfAny('/', '?', '#');
+        if (end >= 0) authority = authority[..end];
 
-    private static void ExitWithMessage(string message)
-    {
-        Console.WriteLine(message);
-        Environment.Exit(1);
+        if (authority.IsEmpty || authority.Contains('@') || authority[^1] == ':' ||
+            !Uri.TryCreate(text, UriKind.Absolute, out var candidate) ||
+            candidate.HostNameType is not (UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6) ||
+            candidate.Port is < 1 or > 65535)
+        {
+            return false;
+        }
+
+        url = candidate;
+        return true;
     }
 }

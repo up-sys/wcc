@@ -3,12 +3,9 @@
 Building from source requires the .NET 11 SDK (11.0.100 or later).
 
 ```cli
-$ wcc google.com apple.com amazon.com facebook.com x.com
-https://amazon.com    Expiration date: 2027-04-06  Remaining days: 156  Issuer: DigiCert Inc           IPv4 TLS 1.3  IPv6 N/A      DNSSEC unsigned
-https://google.com    Expiration date: 2026-12-30  Remaining days: 60   Issuer: Google Trust Services  IPv4 TLS 1.3  IPv6 TLS 1.3  DNSSEC unsigned
-https://x.com         Expiration date: 2026-12-27  Remaining days: 57   Issuer: Let's Encrypt          IPv4 TLS 1.3  IPv6 N/A      DNSSEC unsigned
-https://apple.com     Expiration date: 2026-12-23  Remaining days: 53   Issuer: Apple Inc.             IPv4 TLS 1.3  IPv6 TLS 1.3  DNSSEC unsigned
-https://facebook.com  Expiration date: 2026-11-08  Remaining days: 7    Issuer: DigiCert Inc           IPv4 TLS 1.3  IPv6 TLS 1.3  DNSSEC unsigned 
+$ wcc example.com https://example.net:8443
+https://example.com           Expiration date: 2027-02-01  Remaining days: 46  Issuer: Example CA  IPv4 TLS 1.3          IPv6 No address for this IP family  DNSSEC valid
+https://example.net:8443      Expiration date: N/A                                               IPv4 Connection refused  IPv6 Connection refused          DNSSEC unknown
 ```
 
 ```cli
@@ -23,25 +20,28 @@ Arguments:
   <urls>
 
 Options:
-  -f, --file <file>                      Get urls from file
+  -f, --file <file>                      Get URLs from file
   -t, --elapsed-time                     Show elapsed time
-  -d, --remaining-days <remaining-days>  Show only certificates that expire in _ days
+  -d, --remaining-days <remaining-days>  Show certificates expiring within this many calendar days
   -?, -h, --help                         Show help and usage information
   --version                              Show version information
 ```
 
-When an active network interface has a usable IPv6 address (beyond loopback or
-link-local), wcc checks IPv4 and IPv6 separately and adds their columns after
-the issuer, followed by DNSSEC: `IPv4 TLS 1.3  IPv6 TLS 1.2  DNSSEC valid`. The
-negotiated SSL/TLS version is shown after each
-successful IP protocol check. Each IP protocol name is green when the connection
-and TLS certificate validation succeed. The negotiated SSL/TLS version is red
-for TLS 1.1 and earlier (including SSL), yellow for TLS 1.2, and green for TLS 1.3.
-This shows the version used by the connection, not every version the server
-supports. Failed checks show the IP protocol name and `N/A` in red
-(including missing DNS records, connection failures, or TLS validation failures).
-`N/A` is padded to the same width as the SSL/TLS version. IPv4 and IPv6
-use separate aligned columns, keeping the protocol names aligned in every row.
+Pass hostnames, IP addresses, or HTTP(S) URLs, with an optional port.
+A bare host or an `http://` URL is checked using TLS. An explicit port is
+preserved. With `--file`, use one target per line. Blank lines are ignored, and
+an invalid entry reports its line number on standard error.
+
+`--remaining-days` compares the displayed number of local calendar days to
+the threshold, inclusively. For example, `-d 0` includes certificates that
+expire today and already expired certificates. Checks that could not obtain a
+certificate stay visible with their diagnostic and `Expiration date: N/A`.
+
+When an active network interface has a usable IPv6 address, wcc checks IPv4 and
+IPv6 separately. A successful check shows the negotiated SSL/TLS version.
+SSL and TLS 1.1 or earlier are red, TLS 1.2 is yellow, and TLS 1.3 is green.
+Failed checks show a reason such as `No address for this IP family`,
+`Connection refused`, `Hostname mismatch`, or `Expired certificate`.
 
 On macOS, wcc enables the Network.framework TLS backend introduced in .NET 10 at startup,
 before any certificate or DNSSEC checks:
@@ -52,23 +52,23 @@ AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
 
 This enables client-side TLS 1.3 for both `SslStream` and `HttpClient`.
 Network.framework supports TLS 1.2 and TLS 1.3 only; a server that supports only
-TLS 1.1 or earlier may therefore show `N/A` on macOS. The switch is enabled only
+TLS 1.1 or earlier may therefore show a handshake failure on macOS. The switch is enabled only
 on macOS; Windows and Linux keep their platform defaults. See the
 [.NET 10 TLS documentation](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/libraries#tls-13-for-macos-client).
 
-Certificates are compared by SHA-256 fingerprint. If both certificates are
-available but differ, a red `Certificates differ` warning appears next to the
-protocol names. No comparison message appears when the certificates match or
-either certificate is unavailable. The expiration date belongs to the certificate
-that expires first. The issuer normally belongs to that certificate as well. Each protocol check has a 10-second timeout, including the
-TLS handshake.
+Certificates are compared by SHA-256 fingerprint. The `Certificates differ`
+warning appears when both IP families present different certificates. The
+expiration date and issuer both come from the certificate with the earliest
+expiry. If that certificate has an untrusted issuer, the issuer is marked
+`NOT TRUSTED`. Each connection reports its own validation errors, and wcc
+retains the presented certificate details while rejecting a failed handshake.
+Trust is determined using the host system's certificate trust store.
 
-IPv6 availability is detected once per run from local network interfaces; this
-is not a guarantee of Internet connectivity. On IPv4-only machines, wcc keeps
-the original output without the additional columns.
+Each connection has a 10-second deadline covering DNS, TCP, and the TLS
+handshake. IPv6 availability is detected once per run from local interfaces.
+When IPv6 splitting is disabled, wcc shows a single TLS result.
 
-DNSSEC status is shown in the last aligned column, immediately after the IP
-columns (or after the issuer when IP columns are hidden). Both the text and
+DNSSEC status is shown in the last aligned column. Both the text and
 color indicate the result:
 
 | Color | Display | Meaning |
@@ -91,12 +91,6 @@ DNSSEC errors take priority over unknown results. The check runs alongside TLS
 checks with a shared 10-second deadline for both DNS queries, including on
 IPv4-only machines.
 
-If certificate validation fails because the issuer chain has an untrusted root
-or cannot reach a trusted authority, wcc retains the certificate details and
-shows `Issuer: NOT TRUSTED <issuer>` with the warning and issuer name in red.
-The TLS connection remains rejected; the affected IP check stays red with
-`N/A`. If either IP protocol returns an untrusted issuer, that issuer is shown
-so the warning remains visible even when the other certificate expires sooner.
-Other validation failures (such as expiry or hostname mismatch alone) keep
-the existing failed-check behavior. Trust is determined using the host system's
-certificate trust store.
+Run the regression tests locally with `dotnet test`. The tests use local TLS
+servers and simulated DNSSEC responses. CI builds the release package for each
+supported runtime and runs its executable with `--help` before archiving it.

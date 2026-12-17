@@ -9,61 +9,36 @@ jobs:
     name: Release
     strategy:
       matrix:
-        kind: ['linux', 'windows', 'macOS', 'linux-arm', 'windows-arm', 'macOS-arm']
         include:
-          - kind: linux
-            os: ubuntu-latest
+          - os: ubuntu-latest
             target: linux-x64
-          - kind: windows
-            os: windows-latest
-            target: win-x64
-          - kind: macOS
-            os: macos-latest
-            target: osx-x64
-          - kind: linux-arm
-            os: ubuntu-latest
+          - os: ubuntu-24.04-arm
             target: linux-arm64
-          - kind: windows-arm
-            os: windows-latest
+          - os: windows-latest
+            target: win-x64
+          - os: windows-11-arm
             target: win-arm64
-          - kind: macOS-arm
-            os: macos-latest
+          - os: macos-15-intel
+            target: osx-x64
+          - os: macos-latest
             target: osx-arm64
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup dotnet
-        uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
-            dotnet-version: 11.0.x
-      - name: Build
+          dotnet-version: 11.0.x
+      - name: Build and verify package
         shell: bash
-        run: |
-          tag="${{ github.event.release.tag_name }}"
-          version="${tag#v}"
-          release_name="wcc-$tag-${{ matrix.target }}"
-
-          # Build everything
-          dotnet publish WebsiteCertificateChecker/WebsiteCertificateChecker.csproj --runtime "${{ matrix.target }}" -p:Version="$version" -p:DebugType=none -p:PublishReadyToRun=true -p:PublishSingleFile=true -p:PublishTrimmed=true --self-contained true -p:IncludeNativeLibrariesForSelfExtract=true -c Release -o "$release_name"
-
-          # Pack files
-          if [ "${{ matrix.target }}" == "win-x64" ] || [ "${{ matrix.target }}" == "win-arm64" ]; then
-            # Pack to zip for Windows
-            7z a -tzip "${release_name}.zip" "./${release_name}/*"
-          else
-          tar czvf "${release_name}.tar.gz" "$release_name"
-          fi
-
-          # Delete output directory
-          rm -r "$release_name"
-
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          TARGET: ${{ matrix.target }}
+        run: bash .github/scripts/package.sh "$TARGET" "$RELEASE_TAG"
       - name: Publish
         uses: softprops/action-gh-release@v3
         with:
-          files: "wcc*"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          files: |
+            wcc-*.zip
+            wcc-*.tar.gz

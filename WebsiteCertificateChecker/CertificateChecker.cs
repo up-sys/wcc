@@ -1,121 +1,143 @@
 using System.Net;
 using System.Net.NetworkInformation;
-using System.Security.Authentication;
-using System.Security.Cryptography;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 namespace WebsiteCertificateChecker;
 
-public static class CertificateChecker
+internal static class CertificateChecker
 {
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
-
     private static readonly Lazy<bool> CheckIPv6 = new(HasUsableIPv6Address);
 
-    public static CertificateInfo GetCertificateInfo(string url)
+    internal static CertificateInfo GetCertificateInfo(Uri url)
     {
         return GetCertificateInfoAsync(url, CheckIPv6.Value).GetAwaiter().GetResult();
     }
 
-    private static async Task<CertificateInfo> GetCertificateInfoAsync(string url, bool checkProtocols)
+    private static async Task<CertificateInfo> GetCertificateInfoAsync(Uri url, bool checkProtocols)
     {
-        CertificateResult? ipv4 = null;
-        CertificateResult? ipv6 = null;
-        var dnssec = DnssecStatus.Unknown;
+        var dnssecTask = DnssecChecker.GetStatusAsync(url.IdnHost);
+        var primaryTask = CheckTlsAsync(url, checkProtocols ? AddressFamily.InterNetwork : null);
+        var ipv6Task = checkProtocols ? CheckTlsAsync(url, AddressFamily.InterNetworkV6) : null;
 
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
-        {
-            var dnssecTask = DnssecChecker.GetStatusAsync(uri.IdnHost);
-
-            if (checkProtocols)
-            {
-                var ipv4Task = GetCertificateAsync(uri, AddressFamily.InterNetwork);
-                var ipv6Task = GetCertificateAsync(uri, AddressFamily.InterNetworkV6);
-                await Task.WhenAll(ipv4Task, ipv6Task).ConfigureAwait(false);
-                ipv4 = await ipv4Task.ConfigureAwait(false);
-                ipv6 = await ipv6Task.ConfigureAwait(false);
-            }
-            else
-            {
-                // Preserve the original connection selection on IPv4-only machines.
-                ipv4 = await GetCertificateAsync(uri, null).ConfigureAwait(false);
-            }
-
-            dnssec = await dnssecTask.ConfigureAwait(false);
-        }
-
-        // Report the certificate that expires first so expiry filtering covers both protocols.
-        var certificate = ipv4 == null ? ipv6 :
-            ipv6 == null || ipv4.ExpirationDate <= ipv6.ExpirationDate ? ipv4 : ipv6;
-        // Keep an untrusted issuer visible even if the other protocol has an earlier expiry.
-        var issuerCertificate = ipv4 is { IsTrusted: false } ? ipv4 :
-            ipv6 is { IsTrusted: false } ? ipv6 : certificate;
-
-        return new CertificateInfo
-        {
-            Url = url,
-            Issuer = issuerCertificate?.Issuer,
-            IsIssuerTrusted = issuerCertificate?.IsTrusted ?? true,
-            ExpirationDate = certificate?.ExpirationDate,
-            Dnssec = dnssec,
-            IPv4Success = checkProtocols ? ipv4 is { IsTrusted: true } : null,
-            IPv6Success = checkProtocols ? ipv6 is { IsTrusted: true } : null,
-            IPv4SslProtocol = checkProtocols && ipv4 is { IsTrusted: true } ? ipv4.SslProtocol : null,
-            IPv6SslProtocol = checkProtocols && ipv6 is { IsTrusted: true } ? ipv6.SslProtocol : null,
-            CertificatesMatch = ipv4 != null && ipv6 != null
-                ? ipv4.Fingerprint == ipv6.Fingerprint
-                : null
-        };
+        var primary = await primaryTask.ConfigureAwait(false);
+        var ipv6 = ipv6Task == null ? null : await ipv6Task.ConfigureAwait(false);
+        var dnssec = await dnssecTask.ConfigureAwait(false);
+        return new CertificateInfo(url, primary, ipv6, dnssec);
     }
 
-    private static async Task<CertificateResult?> GetCertificateAsync(Uri uri, AddressFamily? addressFamily)
+    internal static async Task<TlsCheck> CheckTlsAsync(Uri url, AddressFamily? addressFamily)
     {
+        using var timeout = new CancellationTokenSource(ConnectTimeout);
+        CertificateDetails? certificate = null;
+        string? validationFailure = null;
+        var connected = false;
+
         try
         {
-            using var timeout = new CancellationTokenSource(ConnectTimeout);
-            using var client = addressFamily.HasValue ? new TcpClient(addressFamily.Value) : new TcpClient();
-            await client.ConnectAsync(uri.IdnHost, uri.Port, timeout.Token).ConfigureAwait(false);
+            var addresses = await Dns.GetHostAddressesAsync(url.IdnHost,
+                addressFamily ?? AddressFamily.Unspecified, timeout.Token).ConfigureAwait(false);
+            if (addresses.Length == 0) return new TlsCheck(Failure: "No address for this IP family");
 
-            CertificateResult? untrustedCertificate = null;
+            using var client = addressFamily.HasValue ? new TcpClient(addressFamily.Value) : new TcpClient();
+            await client.ConnectAsync(addresses, url.Port, timeout.Token).ConfigureAwait(false);
+            connected = true;
+
             await using var sslStream = new SslStream(client.GetStream(), false, (_, remoteCertificate, chain, errors) =>
             {
-                if (remoteCertificate == null || chain == null || chain.ChainStatus.All(status => (status.Status & (X509ChainStatusFlags.UntrustedRoot | X509ChainStatusFlags.PartialChain)) == 0))
-                    return errors == SslPolicyErrors.None;
-                using var cert = new X509Certificate2(remoteCertificate);
-                untrustedCertificate = new CertificateResult(ParseIssuer(cert.Issuer), cert.NotAfter,
-                    cert.GetCertHashString(HashAlgorithmName.SHA256), SslProtocols.None, false);
+                if (remoteCertificate != null)
+                {
+                    using var cert = new X509Certificate2(remoteCertificate);
+                    var chainErrors = chain?.ChainStatus.Aggregate(X509ChainStatusFlags.NoError,
+                        (flags, status) => flags | status.Status) ?? X509ChainStatusFlags.NoError;
+                    var untrustedIssuer = (chainErrors &
+                        (X509ChainStatusFlags.UntrustedRoot | X509ChainStatusFlags.PartialChain)) != 0;
+                    certificate = new CertificateDetails(GetIssuer(cert.IssuerName), cert.NotAfter.ToUniversalTime(),
+                        cert.GetCertHashString(HashAlgorithmName.SHA256), untrustedIssuer);
+                    validationFailure = DescribeValidationFailure(cert, errors, chainErrors, untrustedIssuer);
+                }
+                else
+                {
+                    validationFailure = "No server certificate";
+                }
 
-                // Inspect failed validation without accepting the untrusted connection.
                 return errors == SslPolicyErrors.None;
             });
-            try
-            {
-                await sslStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
-                {
-                    TargetHost = uri.IdnHost
-                }, timeout.Token).ConfigureAwait(false);
-            }
-            catch (AuthenticationException) when (untrustedCertificate != null)
-            {
-                return untrustedCertificate;
-            }
 
-            if (sslStream.RemoteCertificate == null)
+            await sslStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
             {
-                return null;
-            }
+                TargetHost = url.IdnHost
+            }, timeout.Token).ConfigureAwait(false);
 
-            using var cert = new X509Certificate2(sslStream.RemoteCertificate);
-            return new CertificateResult(ParseIssuer(cert.Issuer), cert.NotAfter,
-                cert.GetCertHashString(HashAlgorithmName.SHA256), sslStream.SslProtocol, true);
+            return certificate != null
+                ? new TlsCheck(certificate, sslStream.SslProtocol)
+                : new TlsCheck(Failure: "No server certificate");
         }
-        catch
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
-            // DNS, connection and TLS failures are represented as an unavailable certificate.
-            return null;
+            return new TlsCheck(certificate, Failure: validationFailure ??
+                (connected ? "TLS handshake timed out" : "DNS or connection timed out"));
         }
+        catch (SocketException exception)
+        {
+            var reason = exception.SocketErrorCode switch
+            {
+                SocketError.HostNotFound or SocketError.NoData => "No address for this IP family",
+                SocketError.TryAgain or SocketError.NoRecovery => "DNS lookup failed",
+                SocketError.ConnectionRefused => "Connection refused",
+                SocketError.TimedOut => connected ? "TLS handshake timed out" : "Connection timed out",
+                _ => $"{(connected ? "TLS connection failed" : "Connection failed")} ({exception.SocketErrorCode})"
+            };
+            return new TlsCheck(certificate, Failure: validationFailure ?? reason);
+        }
+        catch (Exception exception) when (exception is AuthenticationException or IOException or CryptographicException)
+        {
+            return new TlsCheck(certificate, Failure: validationFailure ?? "TLS handshake failed");
+        }
+    }
+
+    private static string? DescribeValidationFailure(X509Certificate2 certificate, SslPolicyErrors errors,
+        X509ChainStatusFlags chainErrors, bool untrustedIssuer)
+    {
+        if (errors == SslPolicyErrors.None) return null;
+
+        var reasons = new List<string>();
+        if (errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)) reasons.Add("Hostname mismatch");
+        if (untrustedIssuer) reasons.Add("Untrusted issuer");
+        if (chainErrors.HasFlag(X509ChainStatusFlags.NotTimeValid))
+        {
+            var now = DateTime.Now;
+            reasons.Add(now > certificate.NotAfter ? "Expired certificate" :
+                now < certificate.NotBefore ? "Certificate not yet valid" : "Certificate chain not time-valid");
+        }
+
+        if (reasons.Count == 0 || (chainErrors & ~(X509ChainStatusFlags.NotTimeValid |
+            X509ChainStatusFlags.UntrustedRoot | X509ChainStatusFlags.PartialChain)) != 0)
+        {
+            reasons.Add(chainErrors == X509ChainStatusFlags.NoError
+                ? "Certificate validation failed"
+                : $"Certificate chain: {chainErrors}");
+        }
+
+        return string.Join(", ", reasons);
+    }
+
+    private static string GetIssuer(X500DistinguishedName issuer)
+    {
+        foreach (var name in issuer.EnumerateRelativeDistinguishedNames())
+        {
+            if (!name.HasMultipleElements && name.GetSingleElementType().Value == "2.5.4.10" &&
+                name.GetSingleElementValue() is { Length: > 0 } organization)
+            {
+                return organization;
+            }
+        }
+
+        return $"[{issuer.Name}]";
     }
 
     private static bool HasUsableIPv6Address()
@@ -145,45 +167,4 @@ public static class CertificateChecker
         }
     }
 
-    private sealed record CertificateResult(
-        string Issuer, DateTime ExpirationDate, string Fingerprint, SslProtocols SslProtocol, bool IsTrusted);
-
-    private static string ParseIssuer(string issuer)
-    {
-        var defaultValue = $"[{issuer}]";
-        const string prefix = "O=";
-
-        var prefixStart = issuer.IndexOf(prefix, StringComparison.Ordinal);
-
-        if (prefixStart < 0)
-        {
-            return defaultValue;
-        }
-
-        var valueStart = prefixStart + prefix.Length;
-        int valueEnd;
-
-        if (issuer[valueStart] == '"')
-        {
-            valueStart++;
-
-            valueEnd = issuer.IndexOf('"', valueStart);
-
-            if (valueEnd < 0)
-            {
-                return defaultValue;
-            }
-        }
-        else
-        {
-            valueEnd = issuer.IndexOf(',', valueStart);
-
-            if (valueEnd < 0)
-            {
-                valueEnd = issuer.Length;
-            }
-        }
-
-        return issuer[valueStart..valueEnd];
-    }
 }

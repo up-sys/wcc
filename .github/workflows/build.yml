@@ -1,47 +1,42 @@
-# This workflow will build a .NET project
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-net
-
 name: .NET
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
   pull_request:
-    branches: [ "main" ]
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   build:
     strategy:
       matrix:
-        kind: ['linux', 'windows', 'macOS', 'linux-arm', 'windows-arm', 'macOS-arm']
         include:
-          - kind: linux
-            os: ubuntu-latest
+          - os: ubuntu-latest
             target: linux-x64
-          - kind: windows
-            os: windows-latest
-            target: win-x64
-          - kind: macOS
-            os: macos-latest
-            target: osx-x64
-          - kind: linux-arm
-            os: ubuntu-latest
+          - os: ubuntu-24.04-arm
             target: linux-arm64
-          - kind: windows-arm
-            os: windows-latest
+          - os: windows-latest
+            target: win-x64
+          - os: windows-11-arm
             target: win-arm64
-          - kind: macOS-arm
-            os: macos-latest
+          - os: macos-15-intel
+            target: osx-x64
+          - os: macos-latest
             target: osx-arm64
     runs-on: ${{ matrix.os }}
 
     steps:
-    - uses: actions/checkout@v7
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v6
-      with:
-        dotnet-version: 11.0.x
-    - name: Restore dependencies
-      run: dotnet restore
-    - name: Build
-      run: dotnet build --no-restore
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - name: Run regression tests
+        run: dotnet test --configuration Release
+      - name: Build and verify package
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bash .github/scripts/package.sh "$TARGET" v0.0.0-ci

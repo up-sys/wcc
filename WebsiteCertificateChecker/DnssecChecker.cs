@@ -25,7 +25,7 @@ public static class DnssecChecker
         return await GetStatusAsync(host, Client, timeout.Token).ConfigureAwait(false);
     }
 
-    private static async Task<DnssecStatus> GetStatusAsync(
+    internal static async Task<DnssecStatus> GetStatusAsync(
         string host, HttpClient client, CancellationToken cancellationToken)
     {
         // IP literals have no forward DNS zone to validate.
