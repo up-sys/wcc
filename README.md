@@ -3,9 +3,15 @@
 Building from source requires the .NET 11 SDK (11.0.100 or later).
 
 ```cli
-$ wcc example.com https://example.net:8443
-https://example.com           Expiration date: 2027-02-01  Remaining days: 46  Issuer: Example CA  IPv4 TLS 1.3          IPv6 No address for this IP family  DNSSEC valid
-https://example.net:8443      Expiration date: N/A                                               IPv4 Connection refused  IPv6 Connection refused          DNSSEC unknown
+$ wcc google.com apple.com amazon.com cloudflare.com upsys.cz facebook.com x.com -t
+https://amazon.com      Expiration date: 2027-04-06  Remaining days: 110  Issuer: DigiCert Inc           IPv4 TLS 1.3  IPv6 No address  DNSSEC unsigned
+https://google.com      Expiration date: 2027-02-22  Remaining days: 67   Issuer: Google Trust Services  IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC unsigned
+https://x.com           Expiration date: 2027-02-11  Remaining days: 56   Issuer: Let's Encrypt          IPv4 TLS 1.3  IPv6 No address  DNSSEC unsigned
+https://apple.com       Expiration date: 2027-02-09  Remaining days: 54   Issuer: Apple Inc.             IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC unsigned
+https://cloudflare.com  Expiration date: 2027-02-02  Remaining days: 47   Issuer: Google Trust Services  IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC valid   
+https://upsys.cz        Expiration date: 2027-01-28  Remaining days: 42   Issuer: Let's Encrypt          IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC valid   
+https://facebook.com    Expiration date: 2026-12-25  Remaining days: 8    Issuer: DigiCert Inc           IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC unsigned
+Time elapsed: 0s 385ms
 ```
 
 ```cli
@@ -40,7 +46,7 @@ certificate stay visible with their diagnostic and `Expiration date: N/A`.
 When an active network interface has a usable IPv6 address, wcc checks IPv4 and
 IPv6 separately. A successful check shows the negotiated SSL/TLS version.
 SSL and TLS 1.1 or earlier are red, TLS 1.2 is yellow, and TLS 1.3 is green.
-Failed checks show a reason such as `No address for this IP family`,
+Failed checks show a reason such as `No address`,
 `Connection refused`, `Hostname mismatch`, or `Expired certificate`.
 
 On macOS, wcc enables the Network.framework TLS backend introduced in .NET 10 at startup,

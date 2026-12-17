@@ -41,7 +41,7 @@ internal static class CertificateChecker
         {
             var addresses = await Dns.GetHostAddressesAsync(url.IdnHost,
                 addressFamily ?? AddressFamily.Unspecified, timeout.Token).ConfigureAwait(false);
-            if (addresses.Length == 0) return new TlsCheck(Failure: "No address for this IP family");
+            if (addresses.Length == 0) return new TlsCheck(Failure: "No address");
 
             using var client = addressFamily.HasValue ? new TcpClient(addressFamily.Value) : new TcpClient();
             await client.ConnectAsync(addresses, url.Port, timeout.Token).ConfigureAwait(false);
@@ -80,23 +80,23 @@ internal static class CertificateChecker
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
             return new TlsCheck(certificate, Failure: validationFailure ??
-                (connected ? "TLS handshake timed out" : "DNS or connection timed out"));
+                (connected ? "TLS timed out" : "Connection timed out"));
         }
         catch (SocketException exception)
         {
             var reason = exception.SocketErrorCode switch
             {
-                SocketError.HostNotFound or SocketError.NoData => "No address for this IP family",
-                SocketError.TryAgain or SocketError.NoRecovery => "DNS lookup failed",
+                SocketError.HostNotFound or SocketError.NoData => "No address",
+                SocketError.TryAgain or SocketError.NoRecovery => "DNS failed",
                 SocketError.ConnectionRefused => "Connection refused",
-                SocketError.TimedOut => connected ? "TLS handshake timed out" : "Connection timed out",
-                _ => $"{(connected ? "TLS connection failed" : "Connection failed")} ({exception.SocketErrorCode})"
+                SocketError.TimedOut => connected ? "TLS timed out" : "Connection timed out",
+                _ => $"{(connected ? "TLS failed" : "Connection failed")} ({exception.SocketErrorCode})"
             };
             return new TlsCheck(certificate, Failure: validationFailure ?? reason);
         }
         catch (Exception exception) when (exception is AuthenticationException or IOException or CryptographicException)
         {
-            return new TlsCheck(certificate, Failure: validationFailure ?? "TLS handshake failed");
+            return new TlsCheck(certificate, Failure: validationFailure ?? "TLS failed");
         }
     }
 
