@@ -8,8 +8,8 @@ https://amazon.com      Expiration date: 2027-04-06  Remaining days: 110  Issuer
 https://google.com      Expiration date: 2027-02-22  Remaining days: 67   Issuer: Google Trust Services  IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC unsigned
 https://x.com           Expiration date: 2027-02-11  Remaining days: 56   Issuer: Let's Encrypt          IPv4 TLS 1.3  IPv6 No address  DNSSEC unsigned
 https://apple.com       Expiration date: 2027-02-09  Remaining days: 54   Issuer: Apple Inc.             IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC unsigned
-https://cloudflare.com  Expiration date: 2027-02-02  Remaining days: 47   Issuer: Google Trust Services  IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC valid   
-https://upsys.cz        Expiration date: 2027-01-28  Remaining days: 42   Issuer: Let's Encrypt          IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC valid   
+https://cloudflare.com  Expiration date: 2027-02-02  Remaining days: 47   Issuer: Google Trust Services  IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC valid
+https://upsys.cz        Expiration date: 2027-01-28  Remaining days: 42   Issuer: Let's Encrypt          IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC valid
 https://facebook.com    Expiration date: 2026-12-25  Remaining days: 8    Issuer: DigiCert Inc           IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC unsigned
 Time elapsed: 0s 385ms
 ```
@@ -29,19 +29,29 @@ Options:
   -f, --file <file>                      Get URLs from file
   -t, --elapsed-time                     Show elapsed time
   -d, --remaining-days <remaining-days>  Show certificates expiring within this many calendar days
+  --fail-on-error                        Exit with a nonzero code on TLS failures or invalid DNSSEC
   -?, -h, --help                         Show help and usage information
   --version                              Show version information
 ```
 
 Pass hostnames, IP addresses, or HTTP(S) URLs, with an optional port.
 A bare host or an `http://` URL is checked using TLS. An explicit port is
-preserved. With `--file`, use one target per line. Blank lines are ignored, and
-an invalid entry reports its line number on standard error.
+preserved. With `--file`, use one target per line. Targets from the file are added to
+the command-line targets. Blank lines are ignored, and an invalid file entry reports
+its line number on standard error.
 
 `--remaining-days` compares the displayed number of local calendar days to
 the threshold, inclusively. For example, `-d 0` includes certificates that
 expire today and already expired certificates. Checks that could not obtain a
 certificate stay visible with their diagnostic and `Expiration date: N/A`.
+
+Use `--fail-on-error` to return exit code 1 if a target cannot complete TLS on
+any IP family, a DNS lookup, connection, or TLS validation fails on either
+family, or DNSSEC is reported as invalid. A missing address for one family is allowed when TLS
+succeeds on the other. DNSSEC `unsigned` and `unknown` are informational.
+Failed targets remain visible with this option even when an expiration filter
+is active. By default, reporting a failed network check does not change the
+exit code.
 
 When an active network interface has a usable IPv6 address, wcc checks IPv4 and
 IPv6 separately. A successful check shows the negotiated SSL/TLS version.

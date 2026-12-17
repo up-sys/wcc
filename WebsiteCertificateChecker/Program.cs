@@ -20,14 +20,14 @@ var today = DateOnly.FromDateTime(DateTime.Today);
 var certificateInfos = new ConcurrentBag<CertificateInfo>();
 
 var stopwatch = Stopwatch.StartNew();
-Parallel.ForEach(config.Urls, new ParallelOptions { MaxDegreeOfParallelism = 20 }, url =>
+await Parallel.ForEachAsync(config.Urls, new ParallelOptions { MaxDegreeOfParallelism = 20 }, async (url, token) =>
 {
-    certificateInfos.Add(CertificateChecker.GetCertificateInfo(url));
+    certificateInfos.Add(await CertificateChecker.GetCertificateInfoAsync(url, token));
 });
 stopwatch.Stop();
 
 var results = certificateInfos
-    .Where(info => info.MatchesExpirationFilter(today, config.ShowRemainingDays))
+    .Where(info => (config.FailOnError && info.HasFailure) || info.MatchesExpirationFilter(today, config.ShowRemainingDays))
     .OrderByDescending(info => info.ExpirationDate)
     .ThenBy(info => info.Url.OriginalString, StringComparer.Ordinal);
 
@@ -41,7 +41,9 @@ table.Write();
 
 if (config.ShowElapsedTime)
 {
-    Console.WriteLine($"Time elapsed: {stopwatch.Elapsed.TotalSeconds:0}s {stopwatch.Elapsed.Milliseconds}ms");
+    var elapsed = stopwatch.Elapsed;
+    var seconds = elapsed.Ticks / TimeSpan.TicksPerSecond;
+    Console.WriteLine(FormattableString.Invariant($"Time elapsed: {seconds}s {elapsed.Milliseconds}ms"));
 }
 
-return 0;
+return config.FailOnError && certificateInfos.Any(info => info.HasFailure) ? 1 : 0;

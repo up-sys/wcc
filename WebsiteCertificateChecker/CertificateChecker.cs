@@ -13,26 +13,25 @@ internal static class CertificateChecker
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
     private static readonly Lazy<bool> CheckIPv6 = new(HasUsableIPv6Address);
 
-    internal static CertificateInfo GetCertificateInfo(Uri url)
+    internal static async Task<CertificateInfo> GetCertificateInfoAsync(Uri url, CancellationToken cancellationToken)
     {
-        return GetCertificateInfoAsync(url, CheckIPv6.Value).GetAwaiter().GetResult();
-    }
+        var checkProtocols = CheckIPv6.Value;
+        var dnssecTask = DnssecChecker.GetStatusAsync(url.IdnHost, cancellationToken);
+        var primaryTask = CheckTlsAsync(url, checkProtocols ? AddressFamily.InterNetwork : null, cancellationToken);
+        var ipv6Task = checkProtocols ? CheckTlsAsync(url, AddressFamily.InterNetworkV6, cancellationToken) : null;
 
-    private static async Task<CertificateInfo> GetCertificateInfoAsync(Uri url, bool checkProtocols)
-    {
-        var dnssecTask = DnssecChecker.GetStatusAsync(url.IdnHost);
-        var primaryTask = CheckTlsAsync(url, checkProtocols ? AddressFamily.InterNetwork : null);
-        var ipv6Task = checkProtocols ? CheckTlsAsync(url, AddressFamily.InterNetworkV6) : null;
-
+        await Task.WhenAll(dnssecTask, primaryTask, ipv6Task ?? Task.CompletedTask).ConfigureAwait(false);
         var primary = await primaryTask.ConfigureAwait(false);
         var ipv6 = ipv6Task == null ? null : await ipv6Task.ConfigureAwait(false);
         var dnssec = await dnssecTask.ConfigureAwait(false);
         return new CertificateInfo(url, primary, ipv6, dnssec);
     }
 
-    internal static async Task<TlsCheck> CheckTlsAsync(Uri url, AddressFamily? addressFamily)
+    internal static async Task<TlsCheck> CheckTlsAsync(Uri url, AddressFamily? addressFamily,
+        CancellationToken cancellationToken, X509ChainPolicy? certificateChainPolicy = null)
     {
-        using var timeout = new CancellationTokenSource(ConnectTimeout);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(ConnectTimeout);
         CertificateDetails? certificate = null;
         string? validationFailure = null;
         var connected = false;
@@ -41,7 +40,7 @@ internal static class CertificateChecker
         {
             var addresses = await Dns.GetHostAddressesAsync(url.IdnHost,
                 addressFamily ?? AddressFamily.Unspecified, timeout.Token).ConfigureAwait(false);
-            if (addresses.Length == 0) return new TlsCheck(Failure: "No address");
+            if (addresses.Length == 0) return new TlsCheck(Failure: "No address", AddressUnavailable: true);
 
             using var client = addressFamily.HasValue ? new TcpClient(addressFamily.Value) : new TcpClient();
             await client.ConnectAsync(addresses, url.Port, timeout.Token).ConfigureAwait(false);
@@ -70,23 +69,27 @@ internal static class CertificateChecker
 
             await sslStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
             {
-                TargetHost = url.IdnHost
+                TargetHost = url.IdnHost,
+                CertificateChainPolicy = certificateChainPolicy
             }, timeout.Token).ConfigureAwait(false);
 
             return certificate != null
                 ? new TlsCheck(certificate, sslStream.SslProtocol)
                 : new TlsCheck(Failure: "No server certificate");
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {
             return new TlsCheck(certificate, Failure: validationFailure ??
                 (connected ? "TLS timed out" : "Connection timed out"));
+        }
+        catch (SocketException exception) when (exception.SocketErrorCode is SocketError.HostNotFound or SocketError.NoData)
+        {
+            return new TlsCheck(Failure: "No address", AddressUnavailable: true);
         }
         catch (SocketException exception)
         {
             var reason = exception.SocketErrorCode switch
             {
-                SocketError.HostNotFound or SocketError.NoData => "No address",
                 SocketError.TryAgain or SocketError.NoRecovery => "DNS failed",
                 SocketError.ConnectionRefused => "Connection refused",
                 SocketError.TimedOut => connected ? "TLS timed out" : "Connection timed out",

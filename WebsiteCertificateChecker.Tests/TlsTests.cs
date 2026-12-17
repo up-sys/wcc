@@ -10,6 +10,48 @@ namespace WebsiteCertificateChecker.Tests;
 
 public class TlsTests
 {
+    static TlsTests()
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
+        }
+    }
+
+    [Fact]
+    public async Task RecordsCertificateAndNegotiatedProtocolForTrustedServer()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var rootKey = RSA.Create(2048);
+        var rootRequest = new CertificateRequest("CN=wcc test CA, O=wcc tests", rootKey, HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        rootRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        rootRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign, true));
+        using var root = rootRequest.CreateSelfSigned(now.AddDays(-2), now.AddDays(2));
+
+        using var serverKey = RSA.Create(2048);
+        var request = CreateServerRequest(serverKey, "localhost");
+        using var issued = request.Create(root, now.AddDays(-1), now.AddDays(1), RandomNumberGenerator.GetBytes(16));
+        using var certificate = issued.CopyWithPrivateKey(serverKey);
+        var policy = new X509ChainPolicy
+        {
+            TrustMode = X509ChainTrustMode.CustomRootTrust,
+            CustomTrustStore = { root },
+            RevocationMode = X509RevocationMode.NoCheck,
+            DisableCertificateDownloads = true
+        };
+
+        var check = await CheckServerAsync(certificate, "localhost", policy);
+
+        Assert.Null(check.Failure);
+        Assert.Equal(SslProtocols.Tls12, check.Protocol);
+        Assert.NotNull(check.Certificate);
+        Assert.Equal(certificate.GetCertHashString(HashAlgorithmName.SHA256), check.Certificate.Fingerprint);
+        Assert.Equal(certificate.NotAfter.ToUniversalTime(), check.Certificate.ExpirationUtc);
+        Assert.Equal("wcc tests", check.Certificate.Issuer);
+        Assert.False(check.Certificate.UntrustedIssuer);
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
@@ -17,52 +59,62 @@ public class TlsTests
     [InlineData(false, false, true)]
     public async Task RetainsCertificateDetailsWhenValidationRejectsServer(bool expired, bool wrongName, bool useIp)
     {
-        if (OperatingSystem.IsMacOS())
-        {
-            AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
-        }
-
         using var key = RSA.Create(2048);
-        var request = new CertificateRequest("CN=Local TLS, O=wcc tests", key, HashAlgorithmName.SHA256,
-            RSASignaturePadding.Pkcs1);
-        var serverNames = new SubjectAlternativeNameBuilder();
-        if (useIp)
-        {
-            serverNames.AddIpAddress(IPAddress.Loopback);
-        }
-        else
-        {
-            serverNames.AddDnsName(wrongName ? "wrong.example" : "localhost");
-        }
-        request.CertificateExtensions.Add(serverNames.Build());
-        using var generatedCertificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2),
-            DateTimeOffset.UtcNow.AddDays(expired ? -1 : 1));
-        // Schannel needs a key container for certificates used by the local TLS server.
-        using var windowsCertificate = OperatingSystem.IsWindows()
-            ? X509CertificateLoader.LoadPkcs12(generatedCertificate.Export(X509ContentType.Pkcs12), null)
-            : null;
-        var certificate = windowsCertificate ?? generatedCertificate;
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var server = ServeCertificateAsync(listener, certificate, timeout.Token);
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var host = useIp ? "127.0.0.1" : "localhost";
-        var check = await CertificateChecker.CheckTlsAsync(new Uri($"https://{host}:{port}"),
-            AddressFamily.InterNetwork);
-        var serverFailure = await server;
+        var request = CreateServerRequest(key, wrongName ? "wrong.example" : host);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2),
+            DateTimeOffset.UtcNow.AddDays(expired ? -1 : 1));
 
-        Assert.True(check.Certificate != null,
-            $"Client: {check.Failure ?? "no failure reported"}; server: {serverFailure?.Message ?? "no failure reported"}");
-        Assert.Equal("wcc tests", check.Certificate.Issuer);
+        var check = await CheckServerAsync(certificate, host);
+
+        Assert.Equal("wcc tests", check.Certificate!.Issuer);
         Assert.Equal(certificate.GetCertHashString(HashAlgorithmName.SHA256), check.Certificate.Fingerprint);
         var failure = Assert.IsType<string>(check.Failure);
         Assert.Contains("Untrusted issuer", failure);
         Assert.Equal(expired, failure.Contains("Expired certificate", StringComparison.Ordinal));
         Assert.Equal(wrongName, failure.Contains("Hostname mismatch", StringComparison.Ordinal));
         Assert.Null(check.Protocol);
+    }
+
+    private static CertificateRequest CreateServerRequest(RSA key, string name)
+    {
+        var request = new CertificateRequest("CN=Local TLS, O=wcc tests", key, HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        var serverNames = new SubjectAlternativeNameBuilder();
+        if (IPAddress.TryParse(name, out var address))
+        {
+            serverNames.AddIpAddress(address);
+        }
+        else
+        {
+            serverNames.AddDnsName(name);
+        }
+
+        request.CertificateExtensions.Add(serverNames.Build());
+        return request;
+    }
+
+    private static async Task<TlsCheck> CheckServerAsync(X509Certificate2 certificate, string host,
+        X509ChainPolicy? policy = null)
+    {
+        // Schannel needs a key container for certificates used by the local TLS server.
+        using var windowsCertificate = OperatingSystem.IsWindows()
+            ? X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pkcs12), null)
+            : null;
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var server = ServeCertificateAsync(listener, windowsCertificate ?? certificate, timeout.Token);
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var check = await CertificateChecker.CheckTlsAsync(new Uri($"https://{host}:{port}"),
+            AddressFamily.InterNetwork, timeout.Token, policy);
+        var serverFailure = await server;
+
+        Assert.True(check.Certificate != null,
+            $"Client reported '{check.Failure}' and server reported '{serverFailure?.Message}'.");
+        return check;
     }
 
     private static async Task<Exception?> ServeCertificateAsync(TcpListener listener, X509Certificate2 certificate,
@@ -82,7 +134,7 @@ public class TlsTests
         }
         catch (Exception exception) when (exception is AuthenticationException or IOException)
         {
-            // The client is expected to reject the test certificate.
+            // Return handshake errors for diagnostics when the client could not inspect the certificate.
             return exception;
         }
     }

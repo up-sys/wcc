@@ -46,8 +46,17 @@ public class CliTests
             using var error = new StringWriter();
             Assert.Equal(0, AppConfig.Parse(["--file", path], error, out var config));
             var url = Assert.Single(config!.Urls);
+            Assert.False(config.FailOnError);
             Assert.Equal("/KeepCase", url.AbsolutePath);
             Assert.Equal(8443, url.Port);
+
+            Assert.Equal(0, AppConfig.Parse(["example.net", "--file", path, "--fail-on-error"], error, out config));
+            Assert.True(config!.FailOnError);
+            Assert.Equal(new[] { "example.net", "example.com" }, config.Urls.Select(target => target.IdnHost));
+
+            Assert.Equal(1, AppConfig.Parse(["file:///tmp/invalid", "--file", path], error, out config));
+            Assert.Null(config);
+            Assert.Contains("Invalid URL in argument 1", error.ToString());
 
             File.AppendAllLines(path, ["ftp://invalid.example"]);
             Assert.Equal(1, AppConfig.Parse(["--file", path], error, out config));

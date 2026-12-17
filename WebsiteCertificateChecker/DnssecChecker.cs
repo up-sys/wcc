@@ -19,10 +19,13 @@ public static class DnssecChecker
         MaxResponseContentBufferSize = 1024 * 1024
     };
 
-    public static async Task<DnssecStatus> GetStatusAsync(string host)
+    internal static async Task<DnssecStatus> GetStatusAsync(string host, CancellationToken cancellationToken)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        return await GetStatusAsync(host, Client, timeout.Token).ConfigureAwait(false);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        var status = await GetStatusAsync(host, Client, timeout.Token).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return status;
     }
 
     internal static async Task<DnssecStatus> GetStatusAsync(

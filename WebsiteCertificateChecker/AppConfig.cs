@@ -2,7 +2,7 @@ using System.CommandLine;
 
 namespace WebsiteCertificateChecker;
 
-internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays, bool ShowElapsedTime)
+internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays, bool ShowElapsedTime, bool FailOnError)
 {
     internal static int Parse(string[] args, TextWriter error, out AppConfig? config)
     {
@@ -29,13 +29,18 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
         {
             Description = "Show certificates expiring within this many calendar days"
         };
+        var failOnErrorOption = new Option<bool>("--fail-on-error")
+        {
+            Description = "Exit with a nonzero code on TLS failures or invalid DNSSEC"
+        };
 
         var rootCommand = new RootCommand("Website Certificate Checker")
         {
             urlsArgument,
             fileOption,
             elapsedTimeOption,
-            remainingDaysOption
+            remainingDaysOption,
+            failOnErrorOption
         };
 
         AppConfig? parsedConfig = null;
@@ -45,41 +50,39 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
             var arguments = parseResult.GetRequiredValue(urlsArgument);
             List<Uri> urls = [];
 
-            try
+            for (var index = 0; index < arguments.Length; index++)
             {
-                if (file != null)
+                if (!UrlHelper.TryParse(arguments[index], out var url))
                 {
-                    urls = UrlHelper.GetUrlsFromFile(file.FullName);
+                    error.WriteLine($"Invalid URL in argument {index + 1}.");
+                    return 1;
                 }
-                else
-                {
-                    for (var index = 0; index < arguments.Length; index++)
-                    {
-                        if (!UrlHelper.TryParse(arguments[index], out var url))
-                        {
-                            error.WriteLine($"Invalid URL in argument {index + 1}.");
-                            return 1;
-                        }
 
-                        urls.Add(url);
-                    }
-                }
+                urls.Add(url);
             }
-            catch (FormatException exception)
+
+            if (file != null)
             {
-                error.WriteLine(exception.Message);
-                return 1;
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                var message = exception switch
+                try
                 {
-                    FileNotFoundException or DirectoryNotFoundException => "URL file not found",
-                    UnauthorizedAccessException => "Access denied to URL file",
-                    _ => "Could not read URL file"
-                };
-                error.WriteLine($"{message}: '{file?.FullName}'.");
-                return 1;
+                    urls.AddRange(UrlHelper.GetUrlsFromFile(file.FullName));
+                }
+                catch (FormatException exception)
+                {
+                    error.WriteLine(exception.Message);
+                    return 1;
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    var message = exception switch
+                    {
+                        FileNotFoundException or DirectoryNotFoundException => "URL file not found",
+                        UnauthorizedAccessException => "Access denied to URL file",
+                        _ => "Could not read URL file"
+                    };
+                    error.WriteLine($"{message}: '{file.FullName}'.");
+                    return 1;
+                }
             }
 
             if (urls.Count == 0)
@@ -89,7 +92,7 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
             }
 
             parsedConfig = new AppConfig(urls, parseResult.GetValue(remainingDaysOption),
-                parseResult.GetValue(elapsedTimeOption));
+                parseResult.GetValue(elapsedTimeOption), parseResult.GetValue(failOnErrorOption));
             return 0;
         });
 

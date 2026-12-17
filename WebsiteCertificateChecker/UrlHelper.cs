@@ -4,9 +4,8 @@ namespace WebsiteCertificateChecker;
 
 internal static class UrlHelper
 {
-    internal static List<Uri> GetUrlsFromFile(string path)
+    internal static IEnumerable<Uri> GetUrlsFromFile(string path)
     {
-        var urls = new List<Uri>();
         var lineNumber = 0;
         foreach (var line in File.ReadLines(path))
         {
@@ -17,10 +16,8 @@ internal static class UrlHelper
                 throw new FormatException($"Invalid URL in '{path}' at line {lineNumber}.");
             }
 
-            urls.Add(url);
+            yield return url;
         }
-
-        return urls;
     }
 
     internal static bool TryParse(string input, [NotNullWhen(true)] out Uri? url)

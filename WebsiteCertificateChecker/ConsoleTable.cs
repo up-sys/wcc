@@ -2,10 +2,8 @@
 
 public class Table
 {
+    private const int ColumnSpacing = 2;
     private readonly List<Row> rows = [];
-
-    private static string Separator => "  ";
-    private static char FillChar => ' ';
 
     public void AddRow(Row row)
     {
@@ -18,45 +16,13 @@ public class Table
 
         foreach (var row in rows)
         {
-            for (var i = 0; i < row.cells.Count; i++)
+            for (var i = 0; i < row.Cells.Count; i++)
             {
-                var cell = row.cells[i];
-
-                var fillCount = columnSizes[i] - cell.Text.Length;
-
-                switch (cell.Alignment)
+                var cell = row.Cells[i];
+                cell.Write();
+                if (i < row.Cells.Count - 1)
                 {
-                    case TextAlignment.Right:
-                        Console.Write(new string(FillChar, fillCount));
-                        break;
-                    case TextAlignment.Center:
-                        Console.Write(new string(FillChar, fillCount / 2));
-                        break;
-                    case TextAlignment.Left:
-                        break;
-                    default:
-                        throw new ArgumentOutOfRangeException();
-                }
-
-                cell.Text.Write();
-
-                switch (cell.Alignment)
-                {
-                    case TextAlignment.Left:
-                        Console.Write(new string(FillChar, fillCount));
-                        break;
-                    case TextAlignment.Center:
-                        Console.Write(new string(FillChar, fillCount - fillCount / 2));
-                        break;
-                    case TextAlignment.Right:
-                        break;
-                    default:
-                        throw new ArgumentOutOfRangeException();
-                }
-
-                if (i < row.cells.Count - 1)
-                {
-                    Console.Write(Separator);
+                    Console.Write(new string(' ', columnSizes[i] - cell.Length + ColumnSpacing));
                 }
             }
 
@@ -70,9 +36,9 @@ public class Table
 
         foreach (var row in rows)
         {
-            for (var i = 0; i < row.cells.Count; i++)
+            for (var i = 0; i < row.Cells.Count; i++)
             {
-                var length = row.cells[i].Text.Length;
+                var length = row.Cells[i].Length;
 
                 if (i == sizes.Count)
                 {
@@ -93,31 +59,17 @@ public class Table
 
 public class Row
 {
-    internal readonly List<Cell> cells = [];
+    internal List<Text> Cells { get; } = [];
 
-    private void AddCell(Cell cell)
+    public void AddCell(Text text)
     {
-        cells.Add(cell);
-    }
-
-    public void AddCell(Text text, TextAlignment alignment = TextAlignment.Left)
-    {
-        AddCell(new Cell(text, alignment));
+        Cells.Add(text);
     }
 
     public void AddEmpty()
     {
         AddCell(string.Empty);
     }
-}
-
-public readonly record struct Cell(Text Text, TextAlignment Alignment);
-
-public enum TextAlignment
-{
-    Left,
-    Right,
-    Center
 }
 
 public class Text

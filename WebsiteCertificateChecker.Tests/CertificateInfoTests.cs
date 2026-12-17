@@ -1,3 +1,4 @@
+using System.Security.Authentication;
 using Xunit;
 
 namespace WebsiteCertificateChecker.Tests;
@@ -42,6 +43,21 @@ public class CertificateInfoTests
 
         Assert.Same(earlier, info.EarliestCertificate);
         Assert.Equal(1, info.RemainingDays(Today));
+    }
+
+    [Fact]
+    public void ReportsFailuresForAutomation()
+    {
+        var tls = new TlsCheck(Certificate(30, "Issuer"), SslProtocols.Tls12);
+        var missing = new TlsCheck(Failure: "No address", AddressUnavailable: true);
+        var blocked = new TlsCheck(Failure: "Connection refused");
+        var info = new CertificateInfo(Url, tls, missing, DnssecStatus.Unknown);
+
+        Assert.False(info.HasFailure);
+        Assert.False((info with { Primary = missing, IPv6 = tls, Dnssec = DnssecStatus.Unsigned }).HasFailure);
+        Assert.True((info with { Primary = missing }).HasFailure);
+        Assert.True((info with { IPv6 = blocked }).HasFailure);
+        Assert.True((info with { Dnssec = DnssecStatus.Invalid }).HasFailure);
     }
 
     private static CertificateDetails Certificate(int offset, string issuer)

@@ -7,7 +7,8 @@ internal sealed record CertificateDetails(
     string Issuer, DateTime ExpirationUtc, string Fingerprint, bool UntrustedIssuer);
 
 internal sealed record TlsCheck(
-    CertificateDetails? Certificate = null, SslProtocols? Protocol = null, string? Failure = null);
+    CertificateDetails? Certificate = null, SslProtocols? Protocol = null, string? Failure = null,
+    bool AddressUnavailable = false);
 
 internal sealed record CertificateInfo(Uri Url, TlsCheck Primary, TlsCheck? IPv6, DnssecStatus Dnssec)
 {
@@ -22,6 +23,12 @@ internal sealed record CertificateInfo(Uri Url, TlsCheck Primary, TlsCheck? IPv6
     }
 
     internal DateTime? ExpirationDate => EarliestCertificate?.ExpirationUtc.ToLocalTime();
+
+    internal bool HasFailure =>
+        Dnssec == DnssecStatus.Invalid ||
+        (Primary.Protocol == null && IPv6?.Protocol == null) ||
+        Primary is { Failure: not null, AddressUnavailable: false } ||
+        IPv6 is { Failure: not null, AddressUnavailable: false };
 
     internal int? RemainingDays(DateOnly today) => ExpirationDate is { } date
         ? DateOnly.FromDateTime(date).DayNumber - today.DayNumber
