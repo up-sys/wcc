@@ -1,6 +1,9 @@
 # Website Certificate Checker
 
-Building from source requires the .NET 11 SDK (11.0.100 or later).
+Build from source with Rust 1.88 or later using `cargo build --locked --release`.
+The executable is `target/release/wcc` on Linux and macOS and
+`target\\release\\wcc.exe` on Windows. Linux source builds also require a C
+compiler, Make and Perl to build the bundled OpenSSL library.
 
 ```cli
 $ wcc google.com apple.com amazon.com cloudflare.com upsys.cz facebook.com x.com -t
@@ -62,18 +65,9 @@ SSL and TLS 1.1 or earlier are red, TLS 1.2 is yellow, and TLS 1.3 is green.
 Failed checks show a reason such as `No address`,
 `Connection refused`, `Hostname mismatch`, or `Expired certificate`.
 
-On macOS, wcc enables the Network.framework TLS backend introduced in .NET 10 at startup,
-before any certificate or DNSSEC checks:
-
-```csharp
-AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
-```
-
-This enables client-side TLS 1.3 for both `SslStream` and `HttpClient`.
-Network.framework supports TLS 1.2 and TLS 1.3 only; a server that supports only
-TLS 1.1 or earlier may therefore show a handshake failure on macOS. The switch is enabled only
-on macOS; Windows and Linux keep their platform defaults. See the
-[.NET 10 TLS documentation](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/libraries#tls-13-for-macos-client).
+On macOS, wcc supports TLS 1.2 and TLS 1.3 and uses the system trust store.
+Windows and Linux use Schannel and OpenSSL respectively. The TLS versions
+available on those platforms depend on the backend and its policy.
 
 Certificates are compared by SHA-256 fingerprint. The `Certificates differ`
 warning appears when both IP families present different certificates. The
@@ -125,6 +119,8 @@ See [RFC 6797](https://www.rfc-editor.org/rfc/rfc6797.html#section-8.1) for HSTS
 `HSTS preload` describes the header directive. Browser preload list membership
 is a separate property.
 
-Run the regression tests locally with `dotnet test`. The tests use local TLS
-servers and simulated DNSSEC responses. CI builds the release package for each
+Run the regression tests locally with `cargo test --locked`. The tests use local
+TLS servers and simulated DNSSEC responses. CI builds the release package for each
 supported runtime and runs its executable with `--help` before archiving it.
+See [Architecture](ARCHITECTURE.md) for the application layout, libraries, and
+platform-specific details.

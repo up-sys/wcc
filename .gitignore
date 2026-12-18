@@ -397,3 +397,11 @@ FodyWeavers.xsd
 # JetBrains Rider
 *.sln.iml
 .idea/
+
+# Rust build and release output
+/target/
+/wcc-v*-linux-*/
+/wcc-v*-osx-*/
+/wcc-v*-win-*/
+/wcc-*.tar.gz
+/wcc-*.zip
