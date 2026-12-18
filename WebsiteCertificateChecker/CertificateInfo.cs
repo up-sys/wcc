@@ -69,8 +69,8 @@ internal sealed record CertificateInfo(Uri Url, TlsCheck Primary, TlsCheck? IPv6
         var remainingDays = RemainingDays(today);
         var color = remainingDays switch
         {
-            null or < 14 => ConsoleColor.Red,
-            < 30 => ConsoleColor.Yellow,
+            null or < 7 => ConsoleColor.Red,
+            < 14 => ConsoleColor.Yellow,
             _ => ConsoleColor.Green
         };
         var expiration = ExpirationDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "N/A";

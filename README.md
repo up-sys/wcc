@@ -45,6 +45,9 @@ the threshold, inclusively. For example, `-d 0` includes certificates that
 expire today and already expired certificates. Checks that could not obtain a
 certificate stay visible with their diagnostic and `Expiration date: N/A`.
 
+The expiration date and remaining days are red below 7 days, yellow from
+7 to 13 days, and green from 14 days onward. An unavailable expiration date is red.
+
 Use `--fail-on-error` to return exit code 1 if a target cannot complete TLS on
 any IP family, a DNS lookup, connection, or TLS validation fails on either
 family, or DNSSEC is reported as invalid. A missing address for one family is allowed when TLS
