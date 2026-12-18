@@ -10,7 +10,8 @@ internal sealed record TlsCheck(
     CertificateDetails? Certificate = null, SslProtocols? Protocol = null, string? Failure = null,
     bool AddressUnavailable = false);
 
-internal sealed record CertificateInfo(Uri Url, TlsCheck Primary, TlsCheck? IPv6, DnssecStatus Dnssec)
+internal sealed record CertificateInfo(Uri Url, TlsCheck Primary, TlsCheck? IPv6, DnssecStatus Dnssec,
+    HstsStatus Hsts = HstsStatus.Unknown)
 {
     internal CertificateDetails? EarliestCertificate
     {
@@ -120,6 +121,14 @@ internal sealed record CertificateInfo(Uri Url, TlsCheck Primary, TlsCheck? IPv6
             DnssecStatus.Unsigned => new Text("DNSSEC unsigned", ConsoleColor.Gray),
             DnssecStatus.Invalid => new Text("DNSSEC invalid", ConsoleColor.Red),
             _ => new Text("DNSSEC unknown", ConsoleColor.Yellow)
+        });
+
+        row.AddCell(Hsts switch
+        {
+            HstsStatus.On => new Text("HSTS on", ConsoleColor.Green),
+            HstsStatus.Off => new Text("HSTS off", ConsoleColor.Red),
+            HstsStatus.Preload => new Text("HSTS preload", ConsoleColor.Green),
+            _ => new Text("HSTS unknown", ConsoleColor.Yellow)
         });
 
         return row;

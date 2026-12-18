@@ -17,14 +17,16 @@ internal static class CertificateChecker
     {
         var checkProtocols = CheckIPv6.Value;
         var dnssecTask = DnssecChecker.GetStatusAsync(url.IdnHost, cancellationToken);
+        var hstsTask = HstsChecker.GetStatusAsync(url, cancellationToken);
         var primaryTask = CheckTlsAsync(url, checkProtocols ? AddressFamily.InterNetwork : null, cancellationToken);
         var ipv6Task = checkProtocols ? CheckTlsAsync(url, AddressFamily.InterNetworkV6, cancellationToken) : null;
 
-        await Task.WhenAll(dnssecTask, primaryTask, ipv6Task ?? Task.CompletedTask).ConfigureAwait(false);
+        await Task.WhenAll(dnssecTask, hstsTask, primaryTask, ipv6Task ?? Task.CompletedTask).ConfigureAwait(false);
         var primary = await primaryTask.ConfigureAwait(false);
         var ipv6 = ipv6Task == null ? null : await ipv6Task.ConfigureAwait(false);
         var dnssec = await dnssecTask.ConfigureAwait(false);
-        return new CertificateInfo(url, primary, ipv6, dnssec);
+        var hsts = await hstsTask.ConfigureAwait(false);
+        return new CertificateInfo(url, primary, ipv6, dnssec, hsts);
     }
 
     internal static async Task<TlsCheck> CheckTlsAsync(Uri url, AddressFamily? addressFamily,

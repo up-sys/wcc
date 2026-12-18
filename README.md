@@ -4,14 +4,14 @@ Building from source requires the .NET 11 SDK (11.0.100 or later).
 
 ```cli
 $ wcc google.com apple.com amazon.com cloudflare.com upsys.cz facebook.com x.com -t
-https://amazon.com      Expiration date: 2027-04-06  Remaining days: 110  Issuer: DigiCert Inc           IPv4 TLS 1.3  IPv6 No address  DNSSEC unsigned
-https://google.com      Expiration date: 2027-02-22  Remaining days: 67   Issuer: Google Trust Services  IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC unsigned
-https://x.com           Expiration date: 2027-02-11  Remaining days: 56   Issuer: Let's Encrypt          IPv4 TLS 1.3  IPv6 No address  DNSSEC unsigned
-https://apple.com       Expiration date: 2027-02-09  Remaining days: 54   Issuer: Apple Inc.             IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC unsigned
-https://cloudflare.com  Expiration date: 2027-02-02  Remaining days: 47   Issuer: Google Trust Services  IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC valid
-https://upsys.cz        Expiration date: 2027-01-28  Remaining days: 42   Issuer: Let's Encrypt          IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC valid
-https://facebook.com    Expiration date: 2026-12-25  Remaining days: 8    Issuer: DigiCert Inc           IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC unsigned
-Time elapsed: 0s 385ms
+https://amazon.com      Expiration date: 2027-04-06  Remaining days: 109  Issuer: DigiCert Inc           IPv4 TLS 1.3  IPv6 No address  DNSSEC unsigned  HSTS off
+https://google.com      Expiration date: 2027-02-22  Remaining days: 66   Issuer: Google Trust Services  IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC unsigned  HSTS off
+https://x.com           Expiration date: 2027-02-11  Remaining days: 55   Issuer: Let's Encrypt          IPv4 TLS 1.3  IPv6 No address  DNSSEC unsigned  HSTS on
+https://apple.com       Expiration date: 2027-02-09  Remaining days: 53   Issuer: Apple Inc.             IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC unsigned  HSTS off
+https://cloudflare.com  Expiration date: 2027-02-02  Remaining days: 46   Issuer: Google Trust Services  IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC valid     HSTS on
+https://upsys.cz        Expiration date: 2027-01-28  Remaining days: 41   Issuer: Let's Encrypt          IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC valid     HSTS off
+https://facebook.com    Expiration date: 2026-12-26  Remaining days: 8    Issuer: DigiCert Inc           IPv4 TLS 1.3  IPv6 TLS 1.3     DNSSEC unsigned  HSTS preload
+Time elapsed: 0s 547ms
 ```
 
 ```cli
@@ -84,7 +84,7 @@ Each connection has a 10-second deadline covering DNS, TCP, and the TLS
 handshake. IPv6 availability is detected once per run from local interfaces.
 When IPv6 splitting is disabled, wcc shows a single TLS result.
 
-DNSSEC status is shown in the last aligned column. Both the text and
+DNSSEC status is shown in an aligned column. Both the text and
 color indicate the result:
 
 | Color | Display | Meaning |
@@ -106,6 +106,21 @@ network failures, and generic DNS failures are reported as unknown. Explicit
 DNSSEC errors take priority over unknown results. The check runs alongside TLS
 checks with a shared 10-second deadline for both DNS queries, including on
 IPv4-only machines.
+
+The last column reports the `Strict-Transport-Security` header from the
+requested URL's HTTPS response, including redirect responses. The check runs
+alongside TLS and DNSSEC, with a 10-second timeout.
+See [RFC 6797](https://www.rfc-editor.org/rfc/rfc6797.html#section-8.1) for HSTS header processing.
+
+| Color | Display | Meaning |
+| --- | --- | --- |
+| Green | `HSTS on` | The header enables HSTS with a positive `max-age`. |
+| Red | `HSTS off` | The header is absent, invalid, or sets `max-age=0`. |
+| Green | `HSTS preload` | The header enables HSTS and includes the `preload` directive. |
+| Yellow | `HSTS unknown` | The HTTPS response could not be obtained. |
+
+`HSTS preload` describes the header directive. Browser preload list membership
+is a separate property.
 
 Run the regression tests locally with `dotnet test`. The tests use local TLS
 servers and simulated DNSSEC responses. CI builds the release package for each
