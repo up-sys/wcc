@@ -1,6 +1,7 @@
 # Website Certificate Checker
 
 Building from source requires the .NET 11 SDK (11.0.100 or later).
+The Linux x64 release binaries require an x86-64-v2 CPU or virtual CPU.
 
 ```cli
 $ wcc google.com apple.com amazon.com cloudflare.com upsys.cz facebook.com x.com -t
