@@ -124,3 +124,26 @@ TLS servers and simulated DNSSEC responses. CI builds the release package for ea
 supported runtime and runs its executable with `--help` before archiving it.
 See [Architecture](ARCHITECTURE.md) for the application layout, libraries, and
 platform-specific details.
+
+## Benchmark against .NET
+
+The benchmarks ran on the same Apple Silicon Mac with the published .NET
+`v0.8` package (commit `760d605`) and a locally packaged Rust build (commit
+`91c22ac`). Timings are medians from 20 `--help` invocations and 10 runs
+against `nix.cz`, `cloudflare.com`, `facebook.com`, and `example.com`. Both
+programs printed identical output across the measured runs. [Published .NET v0.8 package](https://github.com/up-sys/wcc/releases/tag/v0.8)
+
+| Metric | .NET | Rust |
+| --- | ---: | ---: |
+| Compressed macOS ARM64 package | 11.10 MB | 2.46 MB |
+| `--help` wall-clock time | 21.5 ms | 4.8 ms |
+| Four-site check wall-clock time | 173.0 ms | 152.7 ms |
+| Median peak resident memory during the four-site check | 50.7 MiB | 13.6 MiB |
+| Application source lines excluding tests | 843 | 2,346 |
+
+Rust reduces the download size and uses less memory. It saved about 20 ms
+on the four-site check. The .NET version has less application code to
+maintain, while the Rust version handles more CLI parsing and platform-specific
+TLS diagnostics in this repository. The Rust tests passed on macOS and Linux,
+and cross-compilation checks passed for Windows x64. Windows runtime behavior
+still needs verification.
