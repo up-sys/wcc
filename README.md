@@ -129,3 +129,7 @@ is a separate property.
 Run the regression tests locally with `dotnet test`. The tests use local TLS
 servers and simulated DNSSEC responses. CI builds the release package for each
 supported runtime and runs its executable with `--help` before archiving it.
+
+## License
+
+wcc is licensed under the [MIT License](LICENSE).
