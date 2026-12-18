@@ -12,8 +12,8 @@ fi
 release_name="wcc-$tag-$target"
 dotnet publish WebsiteCertificateChecker/WebsiteCertificateChecker.csproj \
     --runtime "$target" --self-contained true -c Release -o "$release_name" \
-    -p:Version="${tag#v}" -p:DebugType=none -p:PublishReadyToRun=true \
-    -p:PublishSingleFile=true -p:PublishTrimmed=true -p:IncludeNativeLibrariesForSelfExtract=true
+    -p:Version="${tag#v}" -p:PublishAot=true -p:OptimizationPreference=Size \
+    -p:DebugType=none -p:StripSymbols=true -p:CopyOutputSymbolsToPublishDirectory=false
 
 if [[ "$target" == win-* ]]; then
     "./$release_name/wcc.exe" --help
