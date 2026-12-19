@@ -17,7 +17,9 @@ internal static class HstsChecker
     private const string Token = """[!#$%&'*+\-.^`_|~0-9A-Za-z]+""";
     private const string QuotedString = """["](?:[^"\\\x00-\x08\x0A-\x1F\x7F]|\\[\x00-\x7F])*["]""";
     private static readonly Regex Directive = new(
-        $$"""\G[ \t]*(?:(?<name>{{Token}})(?:[ \t]*=[ \t]*(?<value>{{QuotedString}}|{{Token}}))?)?[ \t]*(?:;|\z)""");
+        $$"""\G[ \t]*(?:(?<name>{{Token}})(?:[ \t]*=[ \t]*(?<value>{{QuotedString}}|{{Token}}))?)?[ \t]*(?:;|\z)""",
+        RegexOptions.None,
+        TimeSpan.FromSeconds(1));
 
     private static readonly HttpClient Client = new(new SocketsHttpHandler
     {
@@ -47,6 +49,10 @@ internal static class HstsChecker
             return HstsStatus.Unknown;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return HstsStatus.Unknown;
+        }
+        catch (RegexMatchTimeoutException)
         {
             return HstsStatus.Unknown;
         }
