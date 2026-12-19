@@ -1,0 +1,38 @@
+stages:
+  - build
+  - sonarqube
+
+variables:
+  APP_NAME: "WCC"
+  SONAR_USER_HOME: "$CI_PROJECT_DIR/.sonar"
+  # Full git history so the Sonar scanner can compute blame and the new-code period
+  GIT_DEPTH: "0"
+
+build:
+  stage: build
+  image: mcr.microsoft.com/dotnet/sdk:11.0
+  only:
+    - main
+  script:
+    - dotnet restore
+    - dotnet build --configuration Release --no-restore
+
+sonarqube:
+  stage: sonarqube
+  image: mcr.microsoft.com/dotnet/sdk:11.0
+  only:
+    - main
+  cache:
+    policy: pull-push
+    key: "sonar-cache-$CI_COMMIT_REF_SLUG"
+    paths:
+      - "$SONAR_USER_HOME/cache"
+  script:
+    - apt-get update && apt-get install -y libxml2
+    - export PATH="$PATH:$HOME/.dotnet/tools"
+    - dotnet tool install --global dotnet-sonarscanner
+    - dotnet tool install --global dotnet-coverage
+    - dotnet sonarscanner begin /k:"$APP_NAME" /d:sonar.token="$SONAR_TOKEN" /d:"sonar.host.url=$SONAR_HOST_URL" /d:sonar.cs.vscoveragexml.reportsPaths=coverage.xml /d:sonar.scanner.scanAll=false /d:sonar.qualitygate.wait=true
+    - dotnet build --configuration Release
+    - dotnet-coverage collect 'dotnet test' -f xml -o 'coverage.xml'
+    - dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
