@@ -115,8 +115,8 @@ internal static class CertificateChecker
         if (chainErrors.HasFlag(X509ChainStatusFlags.NotTimeValid))
         {
             var now = DateTime.Now;
-            reasons.Add(now > certificate.NotAfter ? "Expired certificate" :
-                now < certificate.NotBefore ? "Certificate not yet valid" : "Certificate chain not time-valid");
+            var timeReason = now < certificate.NotBefore ? "Certificate not yet valid" : "Certificate chain not time-valid";
+            reasons.Add(now > certificate.NotAfter ? "Expired certificate" : timeReason);
         }
 
         if (reasons.Count == 0 || (chainErrors & ~(X509ChainStatusFlags.NotTimeValid |

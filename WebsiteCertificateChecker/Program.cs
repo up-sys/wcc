@@ -43,7 +43,7 @@ if (config.ShowElapsedTime)
 {
     var elapsed = stopwatch.Elapsed;
     var seconds = elapsed.Ticks / TimeSpan.TicksPerSecond;
-    Console.WriteLine(FormattableString.Invariant($"Time elapsed: {seconds}s {elapsed.Milliseconds}ms"));
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Time elapsed: {seconds}s {elapsed.Milliseconds}ms"));
 }
 
 return config.FailOnError && certificateInfos.Any(info => info.HasFailure) ? 1 : 0;

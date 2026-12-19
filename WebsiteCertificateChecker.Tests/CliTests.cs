@@ -4,6 +4,8 @@ namespace WebsiteCertificateChecker.Tests;
 
 public class CliTests
 {
+    private static readonly string[] ExpectedHosts = ["example.net", "example.com"];
+
     [Theory]
     [InlineData(" Example.COM:8443/KeepCase ", "example.com", 8443, "/KeepCase")]
     [InlineData("HTTP://Example.COM:80/KeepCase", "example.com", 80, "/KeepCase")]
@@ -52,7 +54,7 @@ public class CliTests
 
             Assert.Equal(0, AppConfig.Parse(["example.net", "--file", path, "--fail-on-error"], error, out config));
             Assert.True(config!.FailOnError);
-            Assert.Equal(new[] { "example.net", "example.com" }, config.Urls.Select(target => target.IdnHost));
+            Assert.Equal(ExpectedHosts, config.Urls.Select(target => target.IdnHost));
 
             Assert.Equal(1, AppConfig.Parse(["file:///tmp/invalid", "--file", path], error, out config));
             Assert.Null(config);
