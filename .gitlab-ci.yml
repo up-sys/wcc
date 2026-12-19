@@ -28,7 +28,6 @@ sonarqube:
     paths:
       - "$SONAR_USER_HOME/cache"
   script:
-    - apt-get update && apt-get install -y libxml2-16
     - export PATH="$PATH:$HOME/.dotnet/tools"
     - dotnet tool install --global dotnet-sonarscanner
     - dotnet tool install --global dotnet-coverage
