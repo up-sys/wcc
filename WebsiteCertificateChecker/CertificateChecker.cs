@@ -10,7 +10,6 @@ namespace WebsiteCertificateChecker;
 
 internal static class CertificateChecker
 {
-    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
     private static readonly Lazy<bool> CheckIPv6 = new(HasUsableIPv6Address);
 
     internal static async Task<CertificateInfo> GetCertificateInfoAsync(Uri url, CancellationToken cancellationToken)
@@ -33,7 +32,7 @@ internal static class CertificateChecker
         CancellationToken cancellationToken, X509ChainPolicy? certificateChainPolicy = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(ConnectTimeout);
+        timeout.CancelAfter(NetworkDefaults.Timeout);
         CertificateDetails? certificate = null;
         string? validationFailure = null;
         var connected = false;

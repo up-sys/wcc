@@ -1,6 +1,6 @@
 ﻿namespace WebsiteCertificateChecker;
 
-public class Table
+internal class Table
 {
     private const int ColumnSpacing = 2;
     private readonly List<Row> rows = [];
@@ -57,7 +57,7 @@ public class Table
     }
 }
 
-public class Row
+internal class Row
 {
     internal List<Text> Cells { get; } = [];
 
@@ -72,7 +72,7 @@ public class Row
     }
 }
 
-public class Text
+internal class Text
 {
     private readonly List<TextFragment> fragments;
     public int Length { get; }

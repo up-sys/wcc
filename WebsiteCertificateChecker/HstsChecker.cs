@@ -26,7 +26,7 @@ internal static class HstsChecker
         UseProxy = false
     })
     {
-        Timeout = TimeSpan.FromSeconds(10),
+        Timeout = NetworkDefaults.Timeout,
         DefaultRequestVersion = HttpVersion.Version20,
         DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower
     };

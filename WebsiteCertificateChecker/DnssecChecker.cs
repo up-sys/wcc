@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace WebsiteCertificateChecker;
 
-public enum DnssecStatus
+internal enum DnssecStatus
 {
     Unknown,
     Valid,
@@ -11,18 +11,18 @@ public enum DnssecStatus
     Invalid
 }
 
-public static class DnssecChecker
+internal static class DnssecChecker
 {
     private static readonly HttpClient Client = new()
     {
-        Timeout = TimeSpan.FromSeconds(10),
+        Timeout = NetworkDefaults.Timeout,
         MaxResponseContentBufferSize = 1024 * 1024
     };
 
     internal static async Task<DnssecStatus> GetStatusAsync(string host, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        timeout.CancelAfter(NetworkDefaults.Timeout);
         var status = await GetStatusAsync(host, Client, timeout.Token).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         return status;
@@ -81,20 +81,12 @@ public static class DnssecChecker
         }
 
         // SERVFAIL alone has many possible causes. Only explicit DNSSEC errors prove invalidity.
-        if (response.TryGetProperty("extended_dns_errors", out var errors) &&
-            errors.ValueKind == JsonValueKind.Array && errors.EnumerateArray().Any(error =>
-                error.ValueKind == JsonValueKind.Object &&
-                error.TryGetProperty("info_code", out var infoCode) && infoCode.ValueKind == JsonValueKind.Number &&
-                infoCode.TryGetInt32(out var value) &&
-                value is >= 6 and <= 12))
+        if (HasErrorCode(response, 6, 7, 8, 9, 10, 11, 12))
         {
             return DnssecStatus.Invalid;
         }
 
-        if (errors.ValueKind == JsonValueKind.Array && errors.EnumerateArray().Any(error =>
-                error.ValueKind == JsonValueKind.Object &&
-                error.TryGetProperty("info_code", out var infoCode) && infoCode.ValueKind == JsonValueKind.Number &&
-                infoCode.TryGetInt32(out var value) && value is 1 or 2 or 5) || code != 0 || !response.TryGetProperty("AD", out var authenticated))
+        if (HasErrorCode(response, 1, 2, 5) || code != 0 || !response.TryGetProperty("AD", out var authenticated))
         {
             return DnssecStatus.Unknown;
         }
@@ -105,5 +97,21 @@ public static class DnssecChecker
             JsonValueKind.False => DnssecStatus.Unsigned,
             _ => DnssecStatus.Unknown
         };
+    }
+
+    private static bool HasErrorCode(JsonElement response, params int[] codes)
+    {
+        if (!response.TryGetProperty("extended_dns_errors", out var errors) ||
+            errors.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        return errors.EnumerateArray().Any(error =>
+            error.ValueKind == JsonValueKind.Object &&
+            error.TryGetProperty("info_code", out var infoCode) &&
+            infoCode.ValueKind == JsonValueKind.Number &&
+            infoCode.TryGetInt32(out var value) &&
+            codes.Contains(value));
     }
 }

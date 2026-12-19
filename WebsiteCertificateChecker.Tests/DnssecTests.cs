@@ -24,7 +24,7 @@ public class DnssecTests
     [InlineData(DnssecStatus.Unknown,
         """{"Status":2,"AD":false,"CD":false,"TC":false,"extended_dns_errors":[{"info_code":1}]}""",
         "invalid JSON")]
-    public async Task CombinesResolverResponses(DnssecStatus expected, string ipv4Response, string ipv6Response)
+    internal async Task CombinesResolverResponses(DnssecStatus expected, string ipv4Response, string ipv6Response)
     {
         using var client = new HttpClient(new StubResolver(ipv4Response, ipv6Response));
         var status = await DnssecChecker.GetStatusAsync("example.com", client, TestContext.Current.CancellationToken);
