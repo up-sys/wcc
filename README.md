@@ -1,7 +1,42 @@
 # Website Certificate Checker
 
-Building from source requires the .NET 11 SDK (11.0.100 or later).
-The Linux x64 release binaries require an x86-64-v2 CPU or virtual CPU.
+`wcc` is a command-line tool that shows when a website's HTTPS certificate
+expires, how many days are left, and who issued it. It also shows the TLS
+version, DNSSEC status, and whether the website tells browsers to use HTTPS
+through HTTP Strict Transport Security (HSTS). You can check one site or a
+list of sites in a single run.
+
+## Examples
+
+```sh
+# Check one website
+wcc upsys.cz
+
+# Read targets from a file and show certificates expiring within 14 days
+wcc -f sites.txt -d 14
+
+# Return an error code on connection problems or invalid DNSSEC
+wcc -f sites.txt --fail-on-error
+```
+
+You can enter a hostname, an IP address, or a full URL, with an optional port
+such as `https://example.com:8443`. Checks use HTTPS even if you enter
+`http://` or leave out the scheme.
+
+## Options
+
+| Option | What it does |
+| --- | --- |
+| `-f`, `--file <file>` | Adds targets from a file to any you enter on the command line. Use one target per line. Blank lines are ignored. |
+| `-t`, `--elapsed-time` | Shows how long the checks took. |
+| `-d`, `--remaining-days <days>` | Shows certificates with that many calendar days left or fewer. Use `-d 0` for certificates expiring today or already expired. Results with no expiration date stay visible. |
+| `--fail-on-error` | Exits with code 1 on a DNS lookup, connection, or TLS check failure, or if DNSSEC is invalid. A missing address for one IP version is allowed if the other passes its TLS check. Failed checks stay visible when filtering by expiration. |
+| `-?`, `-h`, `--help` | Shows command help. |
+| `--version` | Shows the installed version of `wcc`. |
+
+## Reading the results
+
+This example checks seven domains and shows how long the checks took.
 
 ```cli
 $ wcc google.com apple.com amazon.com cloudflare.com upsys.cz facebook.com x.com -t
@@ -15,121 +50,32 @@ https://facebook.com    Expiration date: 2026-12-26  Remaining days: 8    Issuer
 Time elapsed: 0s 547ms
 ```
 
-```cli
-$ wcc --help
-Description:
-  Website Certificate Checker
+### Certificate and TLS
 
-Usage:
-  wcc [<urls>...] [options]
-
-Arguments:
-  <urls>
-
-Options:
-  -f, --file <file>                      Get URLs from file
-  -t, --elapsed-time                     Show elapsed time
-  -d, --remaining-days <remaining-days>  Show certificates expiring within this many calendar days
-  --fail-on-error                        Exit with a nonzero code on TLS failures or invalid DNSSEC
-  -?, -h, --help                         Show help and usage information
-  --version                              Show version information
-```
-
-Pass hostnames, IP addresses, or HTTP(S) URLs, with an optional port.
-A bare host or an `http://` URL is checked using TLS. An explicit port is
-preserved. With `--file`, use one target per line. Targets from the file are added to
-the command-line targets. Blank lines are ignored, and an invalid file entry reports
-its line number on standard error.
-
-`--remaining-days` compares the displayed number of local calendar days to
-the threshold, inclusively. For example, `-d 0` includes certificates that
-expire today and already expired certificates. Checks that could not obtain a
-certificate stay visible with their diagnostic and `Expiration date: N/A`.
-
-The expiration date and remaining days are red below 7 days, yellow from
-7 to 13 days, and green from 14 days onward. An unavailable expiration date is red.
-
-Use `--fail-on-error` to return exit code 1 if a target cannot complete TLS on
-any IP family, a DNS lookup, connection, or TLS validation fails on either
-family, or DNSSEC is reported as invalid. A missing address for one family is allowed when TLS
-succeeds on the other. DNSSEC `unsigned` and `unknown` are informational.
-Failed targets remain visible with this option even when an expiration filter
-is active. By default, reporting a failed network check does not change the
-exit code.
-
-When an active network interface has a usable IPv6 address, wcc checks IPv4 and
-IPv6 separately. A successful check shows the negotiated SSL/TLS version.
-SSL and TLS 1.1 or earlier are red, TLS 1.2 is yellow, and TLS 1.3 is green.
-Failed checks show a reason such as `No address`,
-`Connection refused`, `Hostname mismatch`, or `Expired certificate`.
-
-On macOS, wcc enables the Network.framework TLS backend introduced in .NET 10 at startup,
-before any certificate or DNSSEC checks:
-
-```csharp
-AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
-```
-
-This enables client-side TLS 1.3 for both `SslStream` and `HttpClient`.
-Network.framework supports TLS 1.2 and TLS 1.3 only; a server that supports only
-TLS 1.1 or earlier may therefore show a handshake failure on macOS. The switch is enabled only
-on macOS; Windows and Linux keep their platform defaults. See the
-[.NET 10 TLS documentation](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/libraries#tls-13-for-macos-client).
-
-Certificates are compared by SHA-256 fingerprint. The `Certificates differ`
-warning appears when both IP families present different certificates. The
-expiration date and issuer both come from the certificate with the earliest
-expiry. If that certificate has an untrusted issuer, the issuer is marked
-`NOT TRUSTED`. Each connection reports its own validation errors, and wcc
-retains the presented certificate details while rejecting a failed handshake.
-Trust is determined using the host system's certificate trust store.
-
-Each connection has a 10-second deadline covering DNS, TCP, and the TLS
-handshake. IPv6 availability is detected once per run from local interfaces.
-When IPv6 splitting is disabled, wcc shows a single TLS result.
-
-DNSSEC status is shown in an aligned column. Both the text and
-color indicate the result:
-
-| Color | Display | Meaning |
+| Field or status | Meaning | Color |
 | --- | --- | --- |
-| Green | `DNSSEC valid` | DNSSEC validation succeeded. |
-| Gray | `DNSSEC unsigned` | Answers have no authenticated chain of trust. |
-| Red | `DNSSEC invalid` | The resolver reported an explicit DNSSEC validation error. |
-| Yellow | `DNSSEC unknown` | Validation could not be determined. |
+| `Expiration date` and `Remaining days` | The certificate's expiration date and the number of local calendar days left. `N/A` means no expiration date is available. | Green for 14 days or more, yellow for 7–13 days, red for fewer than 7 days or `N/A` |
+| `Issuer` | The organization that issued the certificate. `NOT TRUSTED` means your system does not trust the issuer. | Red for `NOT TRUSTED` |
+| `TLS 1.3`, `TLS 1.2`, `TLS 1.1` or older | The protocol version used for the connection. | Green for TLS 1.3, yellow for TLS 1.2, red for TLS 1.1 and older, including SSL |
+| `No address`, `Expired certificate`, `Hostname mismatch`, etc. | The reason a connection could not complete its TLS check. | Red |
+| `Certificates differ` | IPv4 and IPv6 presented different certificates. The expiration date and issuer shown come from the certificate that expires first. | Red |
 
-An unsigned result can also mean a signed zone without a secure delegation,
-rather than no signatures.
+When IPv6 is available on your machine, `wcc` shows separate results for IPv4
+and IPv6. Otherwise it shows a single TLS result.
 
-wcc sends A and AAAA queries for each hostname to [Google Public DNS over
-HTTPS](https://developers.google.com/speed/public-dns/docs/doh/json), with DNSSEC
-validation enabled and client-subnet sharing disabled. Both responses must be
-validated to show green DNSSEC. This checks the public resolver's view, which
-may differ from local or private DNS. IP literals, nonexistent names, timeouts,
-network failures, and generic DNS failures are reported as unknown. Explicit
-DNSSEC errors take priority over unknown results. The check runs alongside TLS
-checks with a shared 10-second deadline for both DNS queries, including on
-IPv4-only machines.
+### DNSSEC and HSTS
 
-The last column reports the `Strict-Transport-Security` header from the
-requested URL's HTTPS response, including redirect responses. The check runs
-alongside TLS and DNSSEC, with a 10-second timeout.
-See [RFC 6797](https://www.rfc-editor.org/rfc/rfc6797.html#section-8.1) for HSTS header processing.
-
-| Color | Display | Meaning |
+| Status | Meaning | Color |
 | --- | --- | --- |
-| Green | `HSTS on` | The header enables HSTS with a positive `max-age`. |
-| Red | `HSTS off` | The header is absent, invalid, or sets `max-age=0`. |
-| Green | `HSTS preload` | The header enables HSTS and includes the `preload` directive. |
-| Yellow | `HSTS unknown` | The HTTPS response could not be obtained. |
-
-`HSTS preload` describes the header directive. Browser preload list membership
-is a separate property.
-
-Run the regression tests locally with `dotnet test`. The tests use local TLS
-servers and simulated DNSSEC responses. CI builds the release package for each
-supported runtime and runs its executable with `--help` before archiving it.
+| `DNSSEC valid` | The DNS answers passed DNSSEC validation. | Green |
+| `DNSSEC unsigned` | The DNS answers could not be authenticated through a signed chain. | Gray |
+| `DNSSEC invalid` | The DNS resolver reported a DNSSEC validation error. | Red |
+| `DNSSEC unknown` | The DNSSEC status could not be determined. | Yellow |
+| `HSTS on` | The HTTPS response tells browsers to use HTTPS for future visits. | Green |
+| `HSTS off` | The HSTS header is missing, invalid, or explicitly turns HSTS off. | Red |
+| `HSTS preload` | HSTS is on and the response includes the `preload` directive. Browsers maintain their own preload lists. | Green |
+| `HSTS unknown` | The HTTPS response could not be obtained. | Yellow |
 
 ## License
 
-wcc is licensed under the [MIT License](LICENSE).
+`wcc` is licensed under the [MIT License](LICENSE).
