@@ -1,7 +1,8 @@
 using System.Globalization;
 using System.Security.Authentication;
+using Wcc.Checks;
 
-namespace WebsiteCertificateChecker;
+namespace Wcc.Output;
 
 internal static class CertificateConsoleFormatter
 {

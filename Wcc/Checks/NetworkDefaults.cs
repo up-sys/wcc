@@ -1,4 +1,4 @@
-namespace WebsiteCertificateChecker;
+namespace Wcc.Checks;
 
 internal static class NetworkDefaults
 {

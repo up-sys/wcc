@@ -10,7 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="System.CommandLine" Version="3.0.1" />
-    <InternalsVisibleTo Include="WebsiteCertificateChecker.Tests" />
+    <InternalsVisibleTo Include="Wcc.Tests" />
   </ItemGroup>
 
 </Project>

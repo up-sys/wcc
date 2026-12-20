@@ -1,6 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 
-namespace WebsiteCertificateChecker;
+namespace Wcc.Cli;
 
 internal static class UrlHelper
 {

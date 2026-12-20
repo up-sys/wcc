@@ -1,6 +1,6 @@
 using System.Security.Authentication;
 
-namespace WebsiteCertificateChecker;
+namespace Wcc.Checks;
 
 internal sealed record CertificateDetails(
     string Issuer, DateTime ExpirationUtc, string Fingerprint, bool UntrustedIssuer);

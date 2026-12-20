@@ -6,9 +6,10 @@ using System.Runtime.InteropServices;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Wcc.Checks;
 using Xunit;
 
-namespace WebsiteCertificateChecker.Tests;
+namespace Wcc.Tests;
 
 public class TlsTests
 {

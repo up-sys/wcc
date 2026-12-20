@@ -1,7 +1,9 @@
 using System.Security.Authentication;
+using Wcc.Checks;
+using Wcc.Output;
 using Xunit;
 
-namespace WebsiteCertificateChecker.Tests;
+namespace Wcc.Tests;
 
 [CollectionDefinition(nameof(ConsoleOutputTests), DisableParallelization = true)]
 public class ConsoleOutputTestGroup;

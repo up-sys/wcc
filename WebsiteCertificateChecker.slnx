@@ -1,4 +1,0 @@
-<Solution>
-  <Project Path="WebsiteCertificateChecker.Tests/WebsiteCertificateChecker.Tests.csproj" />
-  <Project Path="WebsiteCertificateChecker/WebsiteCertificateChecker.csproj" />
-</Solution>

@@ -1,6 +1,7 @@
+using Wcc.Cli;
 using Xunit;
 
-namespace WebsiteCertificateChecker.Tests;
+namespace Wcc.Tests;
 
 public class CliTests
 {

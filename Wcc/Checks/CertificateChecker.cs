@@ -6,7 +6,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
-namespace WebsiteCertificateChecker;
+namespace Wcc.Checks;
 
 internal static class CertificateChecker
 {

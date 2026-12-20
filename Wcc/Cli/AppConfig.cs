@@ -1,6 +1,6 @@
 using System.CommandLine;
 
-namespace WebsiteCertificateChecker;
+namespace Wcc.Cli;
 
 internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays, bool ShowElapsedTime, bool FailOnError)
 {

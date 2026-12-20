@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Wcc.Tests/Wcc.Tests.csproj" />
+  <Project Path="Wcc/Wcc.csproj" />
+</Solution>

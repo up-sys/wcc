@@ -1,7 +1,8 @@
 using System.Security.Authentication;
+using Wcc.Checks;
 using Xunit;
 
-namespace WebsiteCertificateChecker.Tests;
+namespace Wcc.Tests;
 
 public class CertificateInfoTests
 {

@@ -1,4 +1,4 @@
-﻿namespace WebsiteCertificateChecker;
+﻿namespace Wcc.Output;
 
 internal class Table
 {

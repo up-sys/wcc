@@ -10,7 +10,7 @@ if [[ ! "$tag" =~ $version_pattern ]]; then
 fi
 
 release_name="wcc-$tag-$target"
-dotnet publish WebsiteCertificateChecker/WebsiteCertificateChecker.csproj \
+dotnet publish Wcc/Wcc.csproj \
     --runtime "$target" --self-contained true -c Release -o "$release_name" \
     -p:Version="${tag#v}" -p:PublishAot=true -p:OptimizationPreference=Size \
     -p:DebugType=none -p:StripSymbols=true -p:CopyOutputSymbolsToPublishDirectory=false

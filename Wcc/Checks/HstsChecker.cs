@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 
-namespace WebsiteCertificateChecker;
+namespace Wcc.Checks;
 
 internal enum HstsStatus
 {

@@ -12,6 +12,6 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
     </PackageReference>
-    <ProjectReference Include="../WebsiteCertificateChecker/WebsiteCertificateChecker.csproj" />
+    <ProjectReference Include="../Wcc/Wcc.csproj" />
   </ItemGroup>
 </Project>
