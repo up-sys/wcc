@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -76,6 +77,71 @@ public class TlsTests
         Assert.Null(check.Protocol);
     }
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task CliKeepsTlsFailuresVisibleThroughExpirationFilterOnlyWithFailOnError(
+        bool failOnError, int expectedExitCode)
+    {
+        using var key = RSA.Create(2048);
+        var host = IPAddress.Loopback.ToString();
+        var request = CreateServerRequest(key, host);
+        var now = DateTimeOffset.UtcNow;
+        using var certificate = request.CreateSelfSigned(now.AddDays(-1), now.AddDays(30));
+        using var windowsCertificate = LoadWindowsServerCertificate(certificate);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var url = $"https://{host}:{port}";
+        var startInfo = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,
+            OperatingSystem.IsWindows() ? "wcc.exe" : "wcc"))
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            ArgumentList = { url, "--remaining-days", "0" }
+        };
+        if (failOnError)
+        {
+            startInfo.ArgumentList.Add("--fail-on-error");
+        }
+
+        using var process = Process.Start(startInfo)!;
+        var server = ServeCertificatesAsync(listener, windowsCertificate ?? certificate, timeout.Token);
+        try
+        {
+            var outputTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            var errorTask = process.StandardError.ReadToEndAsync(timeout.Token);
+            await process.WaitForExitAsync(timeout.Token);
+            var output = await outputTask;
+            Assert.Empty(await errorTask);
+            Assert.Equal(expectedExitCode, process.ExitCode);
+            if (failOnError)
+            {
+                Assert.Contains(url, output);
+                Assert.Contains("Untrusted issuer", output);
+                Assert.Contains("Expiration date:", output);
+            }
+            else
+            {
+                Assert.Empty(output);
+            }
+        }
+        finally
+        {
+            await timeout.CancelAsync();
+            if (!process.HasExited)
+            {
+                process.Kill();
+                await process.WaitForExitAsync(CancellationToken.None);
+            }
+
+            await server;
+        }
+    }
+
     private static CertificateRequest CreateServerRequest(RSA key, string name)
     {
         var request = new CertificateRequest("CN=Local TLS, O=wcc tests", key, HashAlgorithmName.SHA256,
@@ -97,10 +163,7 @@ public class TlsTests
     private static async Task<TlsCheck> CheckServerAsync(X509Certificate2 certificate, string host,
         X509ChainPolicy? policy = null)
     {
-        // Schannel needs a key container for certificates used by the local TLS server.
-        using var windowsCertificate = OperatingSystem.IsWindows()
-            ? X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pkcs12), null)
-            : null;
+        using var windowsCertificate = LoadWindowsServerCertificate(certificate);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -115,6 +178,29 @@ public class TlsTests
         Assert.True(check.Certificate != null,
             $"Client reported '{check.Failure}' and server reported '{serverFailure?.Message}'.");
         return check;
+    }
+
+    private static X509Certificate2? LoadWindowsServerCertificate(X509Certificate2 certificate)
+    {
+        // Schannel needs a key container for certificates used by the local TLS server.
+        return OperatingSystem.IsWindows()
+            ? X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pkcs12), null)
+            : null;
+    }
+
+    private static async Task ServeCertificatesAsync(TcpListener listener, X509Certificate2 certificate,
+        CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await ServeCertificateAsync(listener, certificate, token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
     }
 
     private static async Task<Exception?> ServeCertificateAsync(TcpListener listener, X509Certificate2 certificate,
