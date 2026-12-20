@@ -23,6 +23,8 @@ You can enter a hostname, an IP address, or a full URL, with an optional port
 such as `https://example.com:8443`. Checks use HTTPS even if you enter
 `http://` or leave out the scheme.
 
+Press Ctrl+C during a run to cancel ongoing checks and exit with code 130.
+
 ## Options
 
 | Option | What it does |

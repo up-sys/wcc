@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -95,20 +96,10 @@ public class TlsTests
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var url = $"https://{host}:{port}";
-        var startInfo = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,
-            OperatingSystem.IsWindows() ? "wcc.exe" : "wcc"))
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            ArgumentList = { url, "--remaining-days", "0" }
-        };
-        if (failOnError)
-        {
-            startInfo.ArgumentList.Add("--fail-on-error");
-        }
 
-        using var process = Process.Start(startInfo)!;
+        using var process = failOnError
+            ? StartCli(url, "--remaining-days", "0", "--fail-on-error")
+            : StartCli(url, "--remaining-days", "0");
         var server = ServeCertificatesAsync(listener, windowsCertificate ?? certificate, timeout.Token);
         try
         {
@@ -132,13 +123,64 @@ public class TlsTests
         finally
         {
             await timeout.CancelAsync();
-            if (!process.HasExited)
-            {
-                process.Kill();
-                await process.WaitForExitAsync(CancellationToken.None);
-            }
-
+            await StopCliAsync(process);
             await server;
+        }
+    }
+
+    public static bool IsWindows => OperatingSystem.IsWindows();
+
+    [Fact(Skip = "Sending SIGINT to a child process requires Unix.", SkipWhen = nameof(IsWindows))]
+    public async Task CliCancelsAnInProgressCheckOnInterrupt()
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var process = StartCli($"https://127.0.0.1:{port}");
+        try
+        {
+            var outputTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            var errorTask = process.StandardError.ReadToEndAsync(timeout.Token);
+            // Hold the connection open without answering the TLS handshake.
+            using var connection = await listener.AcceptTcpClientAsync(timeout.Token);
+            Assert.True(process.Signal(PosixSignal.SIGINT));
+
+            await process.WaitForExitAsync(timeout.Token).WaitAsync(TimeSpan.FromSeconds(5), timeout.Token);
+            Assert.Equal(130, process.ExitCode);
+            Assert.Empty(await outputTask);
+            Assert.Equal("Checks canceled.", (await errorTask).TrimEnd());
+        }
+        finally
+        {
+            await StopCliAsync(process);
+        }
+    }
+
+    private static Process StartCli(params string[] args)
+    {
+        var startInfo = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,
+            OperatingSystem.IsWindows() ? "wcc.exe" : "wcc"))
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (var argument in args)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        return Process.Start(startInfo)!;
+    }
+
+    private static async Task StopCliAsync(Process process)
+    {
+        if (!process.HasExited)
+        {
+            process.Kill();
+            await process.WaitForExitAsync(CancellationToken.None);
         }
     }
 

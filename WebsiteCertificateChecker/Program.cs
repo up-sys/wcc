@@ -19,12 +19,54 @@ if (config == null) return exitCode;
 var today = DateOnly.FromDateTime(DateTime.Today);
 var certificateInfos = new ConcurrentBag<CertificateInfo>();
 
-var stopwatch = Stopwatch.StartNew();
-await Parallel.ForEachAsync(config.Urls, new ParallelOptions { MaxDegreeOfParallelism = 20 }, async (url, token) =>
+using var cancellation = new CancellationTokenSource();
+var checkingUrls = true;
+ConsoleCancelEventHandler cancelChecks = (_, signal) =>
 {
-    certificateInfos.Add(await CertificateChecker.GetCertificateInfoAsync(url, token));
-});
+    lock (cancellation)
+    {
+        if (!checkingUrls) return;
+
+        signal.Cancel = true;
+        cancellation.Cancel();
+    }
+};
+
+var stopwatch = Stopwatch.StartNew();
+Console.CancelKeyPress += cancelChecks;
+try
+{
+    var parallelOptions = new ParallelOptions
+    {
+        MaxDegreeOfParallelism = 20,
+        CancellationToken = cancellation.Token
+    };
+    await Parallel.ForEachAsync(config.Urls, parallelOptions, async (url, token) =>
+    {
+        certificateInfos.Add(await CertificateChecker.GetCertificateInfoAsync(url, token));
+    });
+}
+catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+{
+    // Report the interruption after detaching the handler.
+}
+finally
+{
+    Console.CancelKeyPress -= cancelChecks;
+    lock (cancellation)
+    {
+        // A handler already dispatched by the runtime may still be waiting for this lock.
+        checkingUrls = false;
+    }
+}
+
 stopwatch.Stop();
+
+if (cancellation.IsCancellationRequested)
+{
+    Console.Error.WriteLine("Checks canceled.");
+    return 130;
+}
 
 var results = certificateInfos
     .Where(info => (config.FailOnError && info.HasFailure) || info.MatchesExpirationFilter(today, config.ShowRemainingDays))
