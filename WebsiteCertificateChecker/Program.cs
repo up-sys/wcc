@@ -11,7 +11,7 @@ if (OperatingSystem.IsMacOS())
     AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
 }
 
-Console.Title = "Website Certificate Checker";
+Console.Title = "Web Check CLI (wcc)";
 
 var exitCode = AppConfig.Parse(args, Console.Error, out var config);
 if (config == null) return exitCode;

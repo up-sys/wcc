@@ -1,4 +1,4 @@
-# Website Certificate Checker
+# Web Check CLI (wcc)
 
 `wcc` is a command-line tool that shows when a website's HTTPS certificate
 expires, how many days are left, and who issued it. It also shows the TLS

@@ -34,7 +34,7 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
             Description = "Exit with a nonzero code on TLS failures or invalid DNSSEC"
         };
 
-        var rootCommand = new RootCommand("Website Certificate Checker")
+        var rootCommand = new RootCommand("Web Check CLI (wcc)")
         {
             urlsArgument,
             fileOption,
