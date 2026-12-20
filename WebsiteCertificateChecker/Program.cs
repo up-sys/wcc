@@ -34,7 +34,7 @@ var results = certificateInfos
 var table = new Table();
 foreach (var info in results)
 {
-    table.AddRow(info.ToRow(today));
+    table.AddRow(CertificateConsoleFormatter.ToRow(info, today));
 }
 
 table.Write();
