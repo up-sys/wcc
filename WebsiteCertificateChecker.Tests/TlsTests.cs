@@ -98,7 +98,7 @@ public class TlsTests
         var url = $"https://{host}:{port}";
 
         using var process = failOnError
-            ? StartCli(url, "--remaining-days", "0", "--fail-on-error")
+            ? StartCli(url, "--remaining-days", "0", "--fail-on-error", "--elapsed-time")
             : StartCli(url, "--remaining-days", "0");
         var server = ServeCertificatesAsync(listener, windowsCertificate ?? certificate, timeout.Token);
         try
@@ -114,6 +114,7 @@ public class TlsTests
                 Assert.Contains(url, output);
                 Assert.Contains("Untrusted issuer", output);
                 Assert.Contains("Expiration date:", output);
+                Assert.Matches(@"Time elapsed: \d+s \d+ms", output);
             }
             else
             {

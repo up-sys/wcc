@@ -81,4 +81,30 @@ public class CliTests
         Assert.Null(config);
         Assert.NotEmpty(error.ToString());
     }
+
+    [Theory]
+    [InlineData(false, "Nothing to do.")]
+    [InlineData(true, "No valid URL found.")]
+    public void ReportsWhyNoTargetsWereProvided(bool hasOptions, string expectedMessage)
+    {
+        using var error = new StringWriter();
+
+        Assert.Equal(1, AppConfig.Parse(hasOptions ? ["--elapsed-time"] : [], error, out var config));
+
+        Assert.Null(config);
+        Assert.Contains(expectedMessage, error.ToString());
+    }
+
+    [Fact]
+    public void ReportsMissingUrlFile()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"wcc-{Guid.NewGuid():N}.txt");
+        using var error = new StringWriter();
+
+        Assert.Equal(1, AppConfig.Parse(["--file", path], error, out var config));
+
+        Assert.Null(config);
+        Assert.Contains("URL file not found", error.ToString());
+        Assert.Contains(path, error.ToString());
+    }
 }
