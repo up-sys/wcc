@@ -17,6 +17,8 @@ public class HstsTests
     [InlineData("max-age=31536000; includeSubDomains", "On")]
     [InlineData("max-age=31536000; preload=no", "On")]
     [InlineData("PRELOAD; MAX-AGE = \"31536000\"; custom=\"a;b\"", "Preload")]
+    [InlineData("""max-age="3\1"; preload""", "Preload")]
+    [InlineData("""max-age="3\a"; preload""", "Off")]
     public async Task ReportsHstsFromTheRequestedUrlsRedirectResponse(string? header, string expected)
     {
         using var client = new HttpClient(new StubHandler(request =>

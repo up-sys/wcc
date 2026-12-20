@@ -64,7 +64,7 @@ stopwatch.Stop();
 
 if (cancellation.IsCancellationRequested)
 {
-    Console.Error.WriteLine("Checks canceled.");
+    await Console.Error.WriteLineAsync("Checks canceled.");
     return 130;
 }
 

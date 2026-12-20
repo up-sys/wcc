@@ -61,28 +61,9 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
                 urls.Add(url);
             }
 
-            if (file != null)
+            if (file != null && !TryAddFileUrls(file.FullName, urls, error))
             {
-                try
-                {
-                    urls.AddRange(UrlHelper.GetUrlsFromFile(file.FullName));
-                }
-                catch (FormatException exception)
-                {
-                    error.WriteLine(exception.Message);
-                    return 1;
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    var message = exception switch
-                    {
-                        FileNotFoundException or DirectoryNotFoundException => "URL file not found",
-                        UnauthorizedAccessException => "Access denied to URL file",
-                        _ => "Could not read URL file"
-                    };
-                    error.WriteLine($"{message}: '{file.FullName}'.");
-                    return 1;
-                }
+                return 1;
             }
 
             if (urls.Count == 0)
@@ -99,5 +80,30 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
         var exitCode = rootCommand.Parse(args).Invoke(new InvocationConfiguration { Error = error });
         config = parsedConfig;
         return exitCode;
+    }
+
+    private static bool TryAddFileUrls(string path, List<Uri> urls, TextWriter error)
+    {
+        try
+        {
+            urls.AddRange(UrlHelper.GetUrlsFromFile(path));
+            return true;
+        }
+        catch (FormatException exception)
+        {
+            error.WriteLine(exception.Message);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            var message = exception switch
+            {
+                FileNotFoundException or DirectoryNotFoundException => "URL file not found",
+                UnauthorizedAccessException => "Access denied to URL file",
+                _ => "Could not read URL file"
+            };
+            error.WriteLine($"{message}: '{path}'.");
+        }
+
+        return false;
     }
 }

@@ -62,25 +62,7 @@ internal static class CertificateConsoleFormatter
             row.AddEmpty();
         }
 
-        if (info.IPv6 is not { } ipv6Check)
-        {
-            // The negotiated TLS version already includes the protocol name.
-            row.AddCell(info.Primary.Protocol is { } protocol
-                ? FormatProtocolText(protocol)
-                : FormatCheck("TLS", info.Primary));
-        }
-        else
-        {
-            row.AddCell(FormatCheck("IPv4", info.Primary));
-            var ipv6 = FormatCheck("IPv6", ipv6Check);
-            if (info.Primary.Certificate is { } ipv4Certificate && ipv6Check.Certificate is { } ipv6Certificate &&
-                ipv4Certificate.Fingerprint != ipv6Certificate.Fingerprint)
-            {
-                ipv6 += " " + new Text("Certificates differ", ConsoleColor.Red);
-            }
-
-            row.AddCell(ipv6);
-        }
+        AddTlsCells(row, info.Primary, info.IPv6);
 
         row.AddCell(info.Dnssec switch
         {
@@ -99,5 +81,27 @@ internal static class CertificateConsoleFormatter
         });
 
         return row;
+    }
+
+    private static void AddTlsCells(Row row, TlsCheck primary, TlsCheck? ipv6)
+    {
+        if (ipv6 == null)
+        {
+            // The negotiated TLS version already includes the protocol name.
+            row.AddCell(primary.Protocol is { } protocol
+                ? FormatProtocolText(protocol)
+                : FormatCheck("TLS", primary));
+            return;
+        }
+
+        row.AddCell(FormatCheck("IPv4", primary));
+        var ipv6Text = FormatCheck("IPv6", ipv6);
+        if (primary.Certificate is { } ipv4Certificate && ipv6.Certificate is { } ipv6Certificate &&
+            ipv4Certificate.Fingerprint != ipv6Certificate.Fingerprint)
+        {
+            ipv6Text += " " + new Text("Certificates differ", ConsoleColor.Red);
+        }
+
+        row.AddCell(ipv6Text);
     }
 }

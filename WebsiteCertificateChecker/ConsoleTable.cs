@@ -14,13 +14,13 @@ internal class Table
     {
         var columnSizes = GetColumnSizes();
 
-        foreach (var row in rows)
+        foreach (var cells in rows.Select(row => row.Cells))
         {
-            for (var i = 0; i < row.Cells.Count; i++)
+            for (var i = 0; i < cells.Count; i++)
             {
-                var cell = row.Cells[i];
+                var cell = cells[i];
                 cell.Write();
-                if (i < row.Cells.Count - 1)
+                if (i < cells.Count - 1)
                 {
                     Console.Write(new string(' ', columnSizes[i] - cell.Length + ColumnSpacing));
                 }
@@ -34,11 +34,11 @@ internal class Table
     {
         var sizes = new List<int>();
 
-        foreach (var row in rows)
+        foreach (var cells in rows.Select(row => row.Cells))
         {
-            for (var i = 0; i < row.Cells.Count; i++)
+            for (var i = 0; i < cells.Count; i++)
             {
-                var length = row.Cells[i].Length;
+                var length = cells[i].Length;
 
                 if (i == sizes.Count)
                 {
@@ -77,31 +77,21 @@ internal class Text
     private readonly List<TextFragment> fragments;
     public int Length { get; }
 
-    private Text(int count, int length)
+    private Text(List<TextFragment> fragments, int length)
     {
-        fragments = new List<TextFragment>(count);
+        this.fragments = fragments;
         Length = length;
     }
 
-    public Text(string value, ConsoleColor? color)
+    public Text(string value, ConsoleColor? color) : this([new TextFragment(value, color)], value.Length)
     {
-        fragments = [new TextFragment(value, color)];
-        Length = value.Length;
     }
 
     public static implicit operator Text(string value) => new(value, null);
 
     public static Text operator +(Text left, Text right)
     {
-        var count = left.fragments.Count + right.fragments.Count;
-        var length = left.Length + right.Length;
-
-        var newText = new Text(count, length);
-
-        newText.fragments.AddRange(left.fragments);
-        newText.fragments.AddRange(right.fragments);
-
-        return newText;
+        return new Text([.. left.fragments, .. right.fragments], left.Length + right.Length);
     }
 
     internal void Write()

@@ -11,7 +11,7 @@ internal enum HstsStatus
     Preload
 }
 
-internal static class HstsChecker
+internal static partial class HstsChecker
 {
     private const string HeaderName = "Strict-Transport-Security";
     private const string Token = """[!#$%&'*+\-.^`_|~0-9A-Za-z]+""";
@@ -20,6 +20,9 @@ internal static class HstsChecker
         $$"""\G[ \t]*(?:(?<name>{{Token}})(?:[ \t]*=[ \t]*(?<value>{{QuotedString}}|{{Token}}))?)?[ \t]*(?:;|\z)""",
         RegexOptions.None,
         TimeSpan.FromSeconds(1));
+
+    [GeneratedRegex(@"\\(.)")]
+    private static partial Regex EscapedCharacter();
 
     private static readonly HttpClient Client = new(new SocketsHttpHandler
     {
@@ -75,25 +78,32 @@ internal static class HstsChecker
             if (!seen.Add(name)) return HstsStatus.Off;
 
             var value = match.Groups["value"].Value;
-            if (name.Equals("max-age", StringComparison.OrdinalIgnoreCase))
+            switch (name.ToUpperInvariant())
             {
-                if (value.StartsWith('"')) value = Regex.Replace(value[1..^1], @"\\(.)", "$1");
-                if (value.Length == 0 || !value.All(char.IsAsciiDigit)) return HstsStatus.Off;
-
-                enabled = value.Any(digit => digit != '0');
-            }
-            else if (name.Equals("includeSubDomains", StringComparison.OrdinalIgnoreCase) && value.Length != 0)
-            {
-                return HstsStatus.Off;
-            }
-            else if (name.Equals("preload", StringComparison.OrdinalIgnoreCase))
-            {
-                preload = value.Length == 0;
+                case "MAX-AGE":
+                    if (!TryParseMaxAge(value, out enabled)) return HstsStatus.Off;
+                    break;
+                case "INCLUDESUBDOMAINS" when value.Length != 0:
+                    return HstsStatus.Off;
+                case "PRELOAD":
+                    preload = value.Length == 0;
+                    break;
             }
         }
 
         if (parsedLength != header.Length || !enabled) return HstsStatus.Off;
 
         return preload ? HstsStatus.Preload : HstsStatus.On;
+    }
+
+    private static bool TryParseMaxAge(string value, out bool enabled)
+    {
+        if (value.StartsWith('"')) value = EscapedCharacter().Replace(value[1..^1], "$1");
+
+        enabled = false;
+        if (value.Length == 0 || !value.All(char.IsAsciiDigit)) return false;
+
+        enabled = value.Any(digit => digit != '0');
+        return true;
     }
 }

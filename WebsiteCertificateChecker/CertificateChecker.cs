@@ -83,25 +83,32 @@ internal static class CertificateChecker
             return new TlsCheck(certificate, Failure: validationFailure ??
                 (connected ? "TLS timed out" : "Connection timed out"));
         }
-        catch (SocketException exception) when (exception.SocketErrorCode is SocketError.HostNotFound or SocketError.NoData)
-        {
-            return new TlsCheck(Failure: "No address", AddressUnavailable: true);
-        }
         catch (SocketException exception)
         {
-            var reason = exception.SocketErrorCode switch
-            {
-                SocketError.TryAgain or SocketError.NoRecovery => "DNS failed",
-                SocketError.ConnectionRefused => "Connection refused",
-                SocketError.TimedOut => connected ? "TLS timed out" : "Connection timed out",
-                _ => $"{(connected ? "TLS failed" : "Connection failed")} ({exception.SocketErrorCode})"
-            };
-            return new TlsCheck(certificate, Failure: validationFailure ?? reason);
+            return DescribeSocketFailure(exception.SocketErrorCode, connected, certificate, validationFailure);
         }
         catch (Exception exception) when (exception is AuthenticationException or IOException or CryptographicException)
         {
             return new TlsCheck(certificate, Failure: validationFailure ?? "TLS failed");
         }
+    }
+
+    private static TlsCheck DescribeSocketFailure(SocketError error, bool connected,
+        CertificateDetails? certificate, string? validationFailure)
+    {
+        if (error is SocketError.HostNotFound or SocketError.NoData)
+        {
+            return new TlsCheck(Failure: "No address", AddressUnavailable: true);
+        }
+
+        var reason = error switch
+        {
+            SocketError.TryAgain or SocketError.NoRecovery => "DNS failed",
+            SocketError.ConnectionRefused => "Connection refused",
+            SocketError.TimedOut => connected ? "TLS timed out" : "Connection timed out",
+            _ => $"{(connected ? "TLS failed" : "Connection failed")} ({error})"
+        };
+        return new TlsCheck(certificate, Failure: validationFailure ?? reason);
     }
 
     private static string? DescribeValidationFailure(X509Certificate2 certificate, SslPolicyErrors errors,
