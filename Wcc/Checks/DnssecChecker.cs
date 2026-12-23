@@ -13,6 +13,8 @@ internal enum DnssecStatus
 
 internal static class DnssecChecker
 {
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
+
     private static readonly HttpClient Client = new()
     {
         Timeout = NetworkDefaults.Timeout,
@@ -49,23 +51,35 @@ internal static class DnssecChecker
     private static async Task<DnssecStatus> QueryAsync(
         string host, string type, HttpClient client, CancellationToken cancellationToken)
     {
-        try
+        for (var attempt = 0; attempt <= 1; attempt++)
         {
-            var url = $"https://dns.google/resolve?name={Uri.EscapeDataString(host)}&type={type}" +
-                      "&cd=0&do=1&edns_client_subnet=0.0.0.0%2F0";
-            // Keep HTTPS certificate validation enabled: we trust this resolver's validation result.
-            using var response = await client.GetAsync(url, cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
-            return ParseResponse(document.RootElement);
+            try
+            {
+                var url = $"https://dns.google/resolve?name={Uri.EscapeDataString(host)}&type={type}" +
+                          "&cd=0&do=1&edns_client_subnet=0.0.0.0%2F0";
+                // Keep HTTPS certificate validation enabled: we trust this resolver's validation result.
+                using var response = await client.GetAsync(url, cancellationToken).ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.TooManyRequests && attempt == 0)
+                {
+                    // The resolver rate-limits bursts of checks; back off once and retry.
+                    await Task.Delay(RetryDelay, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                response.EnsureSuccessStatusCode();
+                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+                using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                return ParseResponse(document.RootElement);
+            }
+            catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException
+                                             or JsonException or NotSupportedException or IOException)
+            {
+                return DnssecStatus.Unknown;
+            }
         }
-        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException
-                                         or JsonException or NotSupportedException or IOException)
-        {
-            return DnssecStatus.Unknown;
-        }
+
+        return DnssecStatus.Unknown;
     }
 
     private static DnssecStatus ParseResponse(JsonElement response)

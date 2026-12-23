@@ -78,6 +78,10 @@ and IPv6. Otherwise it shows a single TLS result.
 | `HSTS preload` | HSTS is on and the response includes the `preload` directive. Browsers maintain their own preload lists. | Green |
 | `HSTS unknown` | The HTTPS response could not be obtained. | Yellow |
 
+DNSSEC status comes from Google Public DNS (`dns.google`), queried over
+HTTPS for the A and AAAA records of each hostname. The tool trusts the
+resolver's validation result and sends no client subnet information.
+
 ## License
 
 `wcc` is licensed under the [MIT License](LICENSE).
