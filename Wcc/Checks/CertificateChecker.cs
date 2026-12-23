@@ -16,20 +16,22 @@ internal static class CertificateChecker
     {
         var checkProtocols = CheckIPv6.Value;
         var dnssecTask = DnssecChecker.GetStatusAsync(url.IdnHost, cancellationToken);
-        var hstsTask = HstsChecker.GetStatusAsync(url, cancellationToken);
-        var primaryTask = CheckTlsAsync(url, checkProtocols ? AddressFamily.InterNetwork : null, cancellationToken);
+        // Read the HSTS header from the established TLS connection when possible; a separate
+        // HTTPS request runs only when the TLS check cannot provide an answer.
+        var primaryTask = CheckTlsAsync(url, checkProtocols ? AddressFamily.InterNetwork : null, cancellationToken,
+            requestHsts: true);
         var ipv6Task = checkProtocols ? CheckTlsAsync(url, AddressFamily.InterNetworkV6, cancellationToken) : null;
 
-        await Task.WhenAll(dnssecTask, hstsTask, primaryTask, ipv6Task ?? Task.CompletedTask).ConfigureAwait(false);
-        var primary = await primaryTask.ConfigureAwait(false);
-        var ipv6 = ipv6Task == null ? null : await ipv6Task.ConfigureAwait(false);
+        var (primary, hstsFromStream) = await primaryTask.ConfigureAwait(false);
+        var hsts = hstsFromStream ?? await HstsChecker.GetStatusAsync(url, cancellationToken).ConfigureAwait(false);
+        var ipv6 = ipv6Task == null ? null : (await ipv6Task.ConfigureAwait(false)).Check;
         var dnssec = await dnssecTask.ConfigureAwait(false);
-        var hsts = await hstsTask.ConfigureAwait(false);
         return new CertificateInfo(url, primary, ipv6, dnssec, hsts);
     }
 
-    internal static async Task<TlsCheck> CheckTlsAsync(Uri url, AddressFamily? addressFamily,
-        CancellationToken cancellationToken, X509ChainPolicy? certificateChainPolicy = null)
+    internal static async Task<(TlsCheck Check, HstsStatus? Hsts)> CheckTlsAsync(Uri url,
+        AddressFamily? addressFamily, CancellationToken cancellationToken,
+        X509ChainPolicy? certificateChainPolicy = null, bool requestHsts = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(NetworkDefaults.Timeout);
@@ -40,7 +42,7 @@ internal static class CertificateChecker
         {
             var addresses = await Dns.GetHostAddressesAsync(url.IdnHost,
                 addressFamily ?? AddressFamily.Unspecified, timeout.Token).ConfigureAwait(false);
-            if (addresses.Length == 0) return new TlsCheck(Failure: "No address", AddressUnavailable: true);
+            if (addresses.Length == 0) return (new TlsCheck(Failure: "No address", AddressUnavailable: true), null);
 
             using var client = addressFamily.HasValue ? new TcpClient(addressFamily.Value) : new TcpClient();
             await client.ConnectAsync(addresses, url.Port, timeout.Token).ConfigureAwait(false);
@@ -73,22 +75,34 @@ internal static class CertificateChecker
                 CertificateChainPolicy = certificateChainPolicy
             }, timeout.Token).ConfigureAwait(false);
 
-            return capture.Certificate is { } certificate
+            var check = capture.Certificate is { } certificate
                 ? new TlsCheck(certificate, sslStream.SslProtocol)
                 : new TlsCheck(Failure: "No server certificate");
+            HstsStatus? hsts = null;
+            if (requestHsts && check.Failure is null)
+            {
+                // The connection is already authenticated; reuse it for the HTTP request.
+                using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                requestTimeout.CancelAfter(NetworkDefaults.Timeout);
+                hsts = await HstsChecker.TryGetStatusFromStreamAsync(sslStream, url, requestTimeout.Token)
+                    .ConfigureAwait(false);
+            }
+
+            return (check, hsts);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {
-            return new TlsCheck(capture.Certificate, Failure: capture.ValidationFailure ??
-                (connected ? "TLS timed out" : "Connection timed out"));
+            return (new TlsCheck(capture.Certificate, Failure: capture.ValidationFailure ??
+                (connected ? "TLS timed out" : "Connection timed out")), null);
         }
         catch (SocketException exception)
         {
-            return DescribeSocketFailure(exception.SocketErrorCode, connected, capture.Certificate, capture.ValidationFailure);
+            return (DescribeSocketFailure(exception.SocketErrorCode, connected, capture.Certificate,
+                capture.ValidationFailure), null);
         }
         catch (Exception exception) when (exception is AuthenticationException or IOException or CryptographicException)
         {
-            return new TlsCheck(capture.Certificate, Failure: capture.ValidationFailure ?? "TLS failed");
+            return (new TlsCheck(capture.Certificate, Failure: capture.ValidationFailure ?? "TLS failed"), null);
         }
     }
 

@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Security;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Wcc.Checks;
@@ -62,6 +64,54 @@ internal static partial class HstsChecker
     }
 
     /// <summary>
+    /// Sends a minimal HTTP/1.1 request over an already authenticated TLS connection and reads the
+    /// HSTS header from the response. Returns null when no definitive answer could be obtained, so
+    /// that the caller can fall back to a separate HTTPS request.
+    /// </summary>
+    internal static async Task<HstsStatus?> TryGetStatusFromStreamAsync(SslStream sslStream, Uri url,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var hostHeader = url.Port == 443 ? url.IdnHost : $"{url.IdnHost}:{url.Port}";
+            var request = $"GET {url.PathAndQuery} HTTP/1.1\r\n" +
+                          $"Host: {hostHeader}\r\n" +
+                          "User-Agent: wcc\r\n" +
+                          "Accept: */*\r\n" +
+                          "Connection: close\r\n\r\n";
+            await sslStream.WriteAsync(Encoding.ASCII.GetBytes(request), cancellationToken).ConfigureAwait(false);
+            await sslStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+
+            using var reader = new StreamReader(sslStream, Encoding.ASCII, false, 1024, leaveOpen: true);
+            var statusLine = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            if (statusLine is null || !statusLine.StartsWith("HTTP/", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            List<string>? hstsValues = null;
+            string? line;
+            while ((line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false)) is { Length: > 0 })
+            {
+                var separator = line.IndexOf(':');
+                if (separator > 0 &&
+                    string.Equals(line[..separator].Trim(), HeaderName, StringComparison.OrdinalIgnoreCase))
+                {
+                    (hstsValues ??= []).Add(line[(separator + 1)..].Trim());
+                }
+            }
+
+            return CombineHeaders(hstsValues ?? []);
+        }
+        catch (Exception exception) when (exception is IOException or OperationCanceledException
+                                          or ObjectDisposedException or ArgumentException
+                                          or RegexMatchTimeoutException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Combines multiple Strict-Transport-Security header values. How clients combine duplicate
     /// headers is not standardized, so the result is only considered enabled when every header is
     /// valid and enables HSTS; preload applies when any header requests it.
@@ -69,7 +119,7 @@ internal static partial class HstsChecker
     internal static HstsStatus CombineHeaders(IEnumerable<string?> values)
     {
         var statuses = values.Select(ParseHeader).ToArray();
-        if (statuses.Contains(HstsStatus.Off)) return HstsStatus.Off;
+        if (statuses.Length == 0 || statuses.Contains(HstsStatus.Off)) return HstsStatus.Off;
         return statuses.Contains(HstsStatus.Preload) ? HstsStatus.Preload : HstsStatus.On;
     }
 

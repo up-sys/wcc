@@ -160,6 +160,101 @@ public class TlsTests
         }
     }
 
+    [Fact]
+    public async Task ReadsHstsHeaderFromTheEstablishedTlsStream()
+    {
+        using var key = RSA.Create(2048);
+        var request = CreateServerRequest(key, "localhost");
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),
+            DateTimeOffset.UtcNow.AddDays(30));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        using var windowsCertificate = LoadWindowsServerCertificate(certificate);
+        var server = ServeHttpsWithHstsAsync(listener, windowsCertificate ?? certificate, timeout.Token);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        await using var sslStream = new SslStream(client.GetStream(), false, (_, _, _, _) => true);
+        await sslStream.AuthenticateAsClientAsync("localhost");
+
+        var status = await HstsChecker.TryGetStatusFromStreamAsync(sslStream,
+            new Uri($"https://localhost:{port}/path"), timeout.Token);
+        // The server waits for the client to close before finishing, so close explicitly.
+        await sslStream.DisposeAsync();
+
+        Assert.Equal(HstsStatus.Preload, status);
+        await server;
+    }
+
+    [Fact]
+    public async Task ReportsOffWhenTheTlsStreamResponseHasNoHstsHeader()
+    {
+        using var key = RSA.Create(2048);
+        var request = CreateServerRequest(key, "localhost");
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),
+            DateTimeOffset.UtcNow.AddDays(30));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        using var windowsCertificate = LoadWindowsServerCertificate(certificate);
+        var server = ServeHttpsWithHstsAsync(listener, windowsCertificate ?? certificate, timeout.Token,
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        await using var sslStream = new SslStream(client.GetStream(), false, (_, _, _, _) => true);
+        await sslStream.AuthenticateAsClientAsync("localhost");
+
+        var status = await HstsChecker.TryGetStatusFromStreamAsync(sslStream,
+            new Uri($"https://localhost:{port}/"), timeout.Token);
+        await sslStream.DisposeAsync();
+
+        Assert.Equal(HstsStatus.Off, status);
+        await server;
+    }
+
+    private static async Task ServeHttpsWithHstsAsync(TcpListener listener, X509Certificate2 certificate,
+        CancellationToken token, string? response = null)
+    {
+        using var connection = await listener.AcceptTcpClientAsync(token);
+        await using var stream = new SslStream(connection.GetStream());
+        await stream.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+        {
+            ServerCertificate = certificate,
+            EnabledSslProtocols = SslProtocols.Tls12
+        }, token);
+        // Read the full request before answering; disposing while the client is still sending
+        // would reset the connection and lose the response.
+        var buffer = new byte[512];
+        var total = 0;
+        while (total < buffer.Length)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), token);
+            if (read == 0) break;
+            total += read;
+            if (System.Text.Encoding.ASCII.GetString(buffer, 0, total).Contains("\r\n\r\n", StringComparison.Ordinal))
+            {
+                break;
+            }
+        }
+
+        var responseBody = response ??
+                           "HTTP/1.1 200 OK\r\nStrict-Transport-Security: max-age=31536000; preload\r\n" +
+                           "Connection: close\r\n\r\n";
+        await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(responseBody), token);
+        await stream.FlushAsync(token);
+        // Keep the connection open until the client closes it; tearing down right after the
+        // write races with the client's read and can discard the response.
+        while (await stream.ReadAsync(buffer, token) > 0)
+        {
+        }
+    }
+
     private static Process StartCli(params string[] args)
     {
         var startInfo = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,
@@ -215,7 +310,7 @@ public class TlsTests
         listener.Start();
         var server = ServeCertificateAsync(listener, windowsCertificate ?? certificate, timeout.Token);
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var check = await CertificateChecker.CheckTlsAsync(new Uri($"https://{host}:{port}"),
+        var (check, _) = await CertificateChecker.CheckTlsAsync(new Uri($"https://{host}:{port}"),
             AddressFamily.InterNetwork, timeout.Token, policy);
         var serverFailure = await server;
 
