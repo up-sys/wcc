@@ -11,8 +11,6 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
-        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
-
         if (OperatingSystem.IsMacOS())
         {
             // Opt in before SslStream or HttpClient initializes its TLS backend.
