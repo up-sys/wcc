@@ -76,7 +76,9 @@ internal static partial class HstsChecker
     {
         try
         {
-            var hostHeader = url.Port == 443 ? url.IdnHost : $"{url.IdnHost}:{url.Port}";
+            // Uri.Host keeps the brackets an IPv6 literal needs in the Host header; IdnHost drops them.
+            var host = url.HostNameType == UriHostNameType.IPv6 ? url.Host : url.IdnHost;
+            var hostHeader = url.Port == 443 ? host : $"{host}:{url.Port}";
             var request = $"GET {url.PathAndQuery} HTTP/1.1\r\n" +
                           $"Host: {hostHeader}\r\n" +
                           "User-Agent: wcc\r\n" +

@@ -253,6 +253,17 @@ public class TlsTests
         Assert.Equal(expected, status?.ToString());
     }
 
+    [Theory]
+    [InlineData("https://[::1]:8443/", "[::1]:8443")]
+    [InlineData("https://[::1]/", "[::1]")]
+    [InlineData("https://münich.example:8443/", "xn--mnich-kva.example:8443")]
+    public async Task SendsAValidHostHeader(string url, string expected)
+    {
+        var (_, request) = await RequestHstsAsync(new Uri(url), "HTTP/1.1 200 OK\r\n\r\n");
+
+        Assert.Contains($"\r\nHost: {expected}\r\n", request);
+    }
+
     [Fact]
     public async Task ReplacesUnprintableCharactersInTheIssuer()
     {
