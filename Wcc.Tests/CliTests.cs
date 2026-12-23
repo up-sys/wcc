@@ -26,6 +26,7 @@ public class CliTests
 
     [Theory]
     [InlineData("")]
+    [InlineData("   ")]
     [InlineData("file:///tmp/test")]
     [InlineData("ftp://example.com")]
     [InlineData("https:///example.com")]
@@ -34,6 +35,9 @@ public class CliTests
     [InlineData("https://example.com:")]
     [InlineData("https://example.com:0")]
     [InlineData("https://example.com:65536")]
+    [InlineData(@"example.com\admin")]
+    [InlineData("https://exa\tmple.com")]
+    [InlineData("https://exa\nmple.com")]
     public void RejectsInvalidTargets(string input)
     {
         Assert.False(UrlHelper.TryParse(input, out _));
