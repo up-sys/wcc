@@ -32,7 +32,7 @@ Press Ctrl+C during a run to cancel ongoing checks and exit with code 130.
 | `-f`, `--file <file>` | Adds targets from a file to any you enter on the command line. Use one target per line. Blank lines are ignored. |
 | `-t`, `--elapsed-time` | Shows how long the checks took. |
 | `-d`, `--remaining-days <days>` | Shows certificates with that many calendar days left or fewer. Use `-d 0` for certificates expiring today or already expired. Results with no expiration date stay visible. |
-| `--fail-on-error` | Exits with code 1 on a DNS lookup, connection, or TLS check failure, or if DNSSEC is invalid. A missing address for one IP version is allowed if the other passes its TLS check. Failed checks stay visible when filtering by expiration. |
+| `--fail-on-error` | Exits with code 1 on a DNS lookup, connection, or TLS check failure, or if DNSSEC is invalid. Only a missing address for one IP version is tolerated, and then the other version must pass its TLS check. A connection failure on one IP version, such as an IPv6 timeout while IPv4 succeeds, still fails the run. Failed checks stay visible when filtering by expiration. |
 | `-?`, `-h`, `--help` | Shows command help. |
 | `--version` | Shows the installed version of `wcc`. |
 
