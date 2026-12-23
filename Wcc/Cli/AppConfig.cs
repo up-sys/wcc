@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.Globalization;
 
 namespace Wcc.Cli;
 
@@ -73,6 +74,21 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
                 return 1;
             }
 
+            // Host comparison is case-insensitive and the default port is normalized by Uri,
+            // so "EXAMPLE.com", "example.com:443" and "example.com" are the same target.
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var distinct = new List<Uri>(urls.Count);
+            foreach (var url in urls)
+            {
+                var key = string.Create(CultureInfo.InvariantCulture,
+                    $"{url.IdnHost}:{url.Port}{url.AbsolutePath}{url.Query}");
+                if (seen.Add(key))
+                {
+                    distinct.Add(url);
+                }
+            }
+
+            urls = distinct;
             if (urls.Count == 0)
             {
                 error.WriteLine("No valid URL found.");

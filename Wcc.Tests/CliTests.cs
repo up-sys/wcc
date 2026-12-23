@@ -108,6 +108,27 @@ public class CliTests
     }
 
     [Fact]
+    public void DuplicateTargetsAreCheckedOnce()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(path, ["EXAMPLE.com"]);
+            using var error = new StringWriter();
+
+            Assert.Equal(0, AppConfig.Parse(
+                ["example.com", "--file", path, "https://example.com:443/", "example.com/other"], error, out var config));
+
+            Assert.Equal(["https://example.com", "https://example.com/other"],
+                config!.Urls.Select(url => url.OriginalString));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void ReportsMissingUrlFile()
     {
         var path = Path.Combine(Path.GetTempPath(), $"wcc-{Guid.NewGuid():N}.txt");
