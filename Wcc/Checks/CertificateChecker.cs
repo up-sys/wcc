@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Security;
@@ -39,13 +40,17 @@ internal static class CertificateChecker
         X509ChainPolicy? certificateChainPolicy = null, bool requestHsts = false, TimeSpan timeout = default)
     {
         if (timeout == default) timeout = NetworkDefaults.Timeout;
+        var stopwatch = Stopwatch.StartNew();
         var (check, hsts, retryWithLegacy) = await ProbeTlsAsync(url, addressFamily,
             certificateChainPolicy, requestHsts, timeout, legacyProtocols: false, cancellationToken);
-        if (retryWithLegacy)
+        // The legacy probe shares the time the first one did not use, so a slow second attempt
+        // cannot double the worst-case duration of a single check.
+        var remaining = timeout - stopwatch.Elapsed;
+        if (retryWithLegacy && remaining > TimeSpan.Zero)
         {
             // The server may require a deprecated protocol the OS defaults do not offer.
             (check, hsts, _) = await ProbeTlsAsync(url, addressFamily,
-                certificateChainPolicy, requestHsts, timeout, legacyProtocols: true, cancellationToken);
+                certificateChainPolicy, requestHsts, remaining, legacyProtocols: true, cancellationToken);
         }
 
         return (check, hsts);
@@ -97,7 +102,8 @@ internal static class CertificateChecker
         catch (SocketException exception)
         {
             return (DescribeSocketFailure(exception.SocketErrorCode, connected, capture.Certificate,
-                capture.ValidationFailure), null, false);
+                capture.ValidationFailure), null,
+                ShouldRetryWithLegacyProtocols(exception, legacyProtocols, capture));
         }
         catch (Exception exception) when (exception is AuthenticationException or IOException
                                           or CryptographicException or PlatformNotSupportedException)
@@ -129,11 +135,14 @@ internal static class CertificateChecker
     /// <summary>
     /// A handshake that failed before any server certificate arrived can mean the server only
     /// speaks a deprecated protocol, which deserves one more probe with them explicitly enabled.
+    /// A TCP reset after the connection was established counts as such a failure too, because
+    /// some stacks reject incompatible handshakes with a reset instead of a TLS alert.
     /// </summary>
     private static bool ShouldRetryWithLegacyProtocols(Exception exception, bool legacyProtocols,
         ValidationCapture capture) =>
         !legacyProtocols && capture.ValidationFailure is null &&
-        exception is AuthenticationException or IOException;
+        (exception is AuthenticationException or IOException ||
+         exception is SocketException { SocketErrorCode: SocketError.ConnectionReset or SocketError.ConnectionAborted });
 
     /// <summary>
     /// Captures the server certificate and any validation failure and accepts the connection

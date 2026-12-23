@@ -294,11 +294,19 @@ public class TlsTests
         // The check may probe twice: once with the OS defaults and once with legacy protocols.
         var server = Task.Run(async () =>
         {
-            await ServeCertificateAsync(listener, windowsCertificate ?? certificate, timeout.Token,
-                SslProtocols.Tls11);
-            await ServeCertificateAsync(listener, windowsCertificate ?? certificate, timeout.Token,
-                SslProtocols.Tls11);
-        }, timeout.Token);
+            try
+            {
+                await ServeCertificateAsync(listener, windowsCertificate ?? certificate, timeout.Token,
+                    SslProtocols.Tls11);
+                await ServeCertificateAsync(listener, windowsCertificate ?? certificate, timeout.Token,
+                    SslProtocols.Tls11);
+            }
+            catch (Exception exception) when (exception is OperationCanceledException
+                                              or ObjectDisposedException or SocketException)
+            {
+                // The test finished before the check needed another probe.
+            }
+        }, CancellationToken.None);
 #pragma warning restore CA5397, SYSLIB0039
         var (check, _) = await CertificateChecker.CheckTlsAsync(new Uri(url),
             AddressFamily.InterNetwork, timeout.Token, new X509ChainPolicy
@@ -308,7 +316,9 @@ public class TlsTests
                 RevocationMode = X509RevocationMode.NoCheck,
                 DisableCertificateDownloads = true
             });
-        await server;
+        // When the defaults already negotiated, the server never sees the expected number of
+        // connections; stop waiting instead of blocking until the cancellation token fires.
+        await Task.WhenAny(server, Task.Delay(TimeSpan.FromSeconds(2), timeout.Token));
 
 #pragma warning disable CA5397, SYSLIB0039 // Comparing against the deprecated protocol is the point.
         if (check.Protocol != SslProtocols.Tls11)
