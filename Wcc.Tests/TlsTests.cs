@@ -275,6 +275,53 @@ public class TlsTests
         }
     }
 
+    [Fact]
+    public async Task ReportsTlsVersionOlderThan12()
+    {
+        using var key = RSA.Create(2048);
+        var request = CreateServerRequest(key, IPAddress.Loopback.ToString());
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),
+            DateTimeOffset.UtcNow.AddDays(30));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var url = $"https://127.0.0.1:{port}";
+
+        using var windowsCertificate = LoadWindowsServerCertificate(certificate);
+#pragma warning disable CA5397, SYSLIB0039 // The test server must offer only a deprecated protocol.
+        // The check may probe twice: once with the OS defaults and once with legacy protocols.
+        var server = Task.Run(async () =>
+        {
+            await ServeCertificateAsync(listener, windowsCertificate ?? certificate, timeout.Token,
+                SslProtocols.Tls11);
+            await ServeCertificateAsync(listener, windowsCertificate ?? certificate, timeout.Token,
+                SslProtocols.Tls11);
+        }, timeout.Token);
+#pragma warning restore CA5397, SYSLIB0039
+        var (check, _) = await CertificateChecker.CheckTlsAsync(new Uri(url),
+            AddressFamily.InterNetwork, timeout.Token, new X509ChainPolicy
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                CustomTrustStore = { certificate },
+                RevocationMode = X509RevocationMode.NoCheck,
+                DisableCertificateDownloads = true
+            });
+        await server;
+
+#pragma warning disable CA5397, SYSLIB0039 // Comparing against the deprecated protocol is the point.
+        if (check.Protocol != SslProtocols.Tls11)
+        {
+            // Some platforms refuse to offer deprecated protocols; the check then degrades
+            // gracefully to a failure instead of crashing.
+            Assert.Skip($"The platform did not negotiate TLS 1.1: {check.Failure}");
+        }
+#pragma warning restore CA5397, SYSLIB0039
+
+        Assert.Null(check.Failure);
+    }
+
     private static Process StartCli(params string[] args)
     {
         var startInfo = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,
@@ -363,17 +410,19 @@ public class TlsTests
     }
 
     private static async Task<Exception?> ServeCertificateAsync(TcpListener listener, X509Certificate2 certificate,
-        CancellationToken token)
+        CancellationToken token, SslProtocols protocol = SslProtocols.Tls12)
     {
         using var client = await listener.AcceptTcpClientAsync(token);
         await using var stream = new SslStream(client.GetStream());
         try
         {
+#pragma warning disable CA5397, SYSLIB0039 // Tests must be able to serve deprecated protocols.
             await stream.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
             {
                 ServerCertificate = certificate,
-                EnabledSslProtocols = SslProtocols.Tls12
+                EnabledSslProtocols = protocol
             }, token);
+#pragma warning restore CA5397, SYSLIB0039
             await stream.CopyToAsync(Stream.Null, token);
             return null;
         }

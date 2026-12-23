@@ -67,6 +67,10 @@ Time elapsed: 0s 547ms
 When IPv6 is available on your machine, `wcc` shows separate results for IPv4
 and IPv6. Otherwise it shows a single TLS result.
 
+Sites that require TLS 1.1 or older are reported when the operating system
+allows offering deprecated protocols. Where the system forbids them, such
+sites appear as a failed TLS check instead.
+
 ### DNSSEC and HSTS
 
 | Status | Meaning | Color |

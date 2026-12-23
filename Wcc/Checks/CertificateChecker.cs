@@ -39,6 +39,22 @@ internal static class CertificateChecker
         X509ChainPolicy? certificateChainPolicy = null, bool requestHsts = false, TimeSpan timeout = default)
     {
         if (timeout == default) timeout = NetworkDefaults.Timeout;
+        var (check, hsts, retryWithLegacy) = await ProbeTlsAsync(url, addressFamily,
+            certificateChainPolicy, requestHsts, timeout, legacyProtocols: false, cancellationToken);
+        if (retryWithLegacy)
+        {
+            // The server may require a deprecated protocol the OS defaults do not offer.
+            (check, hsts, _) = await ProbeTlsAsync(url, addressFamily,
+                certificateChainPolicy, requestHsts, timeout, legacyProtocols: true, cancellationToken);
+        }
+
+        return (check, hsts);
+    }
+
+    private static async Task<(TlsCheck Check, HstsStatus? Hsts, bool RetryWithLegacy)> ProbeTlsAsync(Uri url,
+        AddressFamily? addressFamily, X509ChainPolicy? certificateChainPolicy, bool requestHsts, TimeSpan timeout,
+        bool legacyProtocols, CancellationToken cancellationToken)
+    {
         using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutSource.CancelAfter(timeout);
         var capture = new ValidationCapture();
@@ -48,7 +64,7 @@ internal static class CertificateChecker
         {
             var addresses = await Dns.GetHostAddressesAsync(url.IdnHost,
                 addressFamily ?? AddressFamily.Unspecified, timeoutSource.Token).ConfigureAwait(false);
-            if (addresses.Length == 0) return (new TlsCheck(Failure: "No address", AddressUnavailable: true), null);
+            if (addresses.Length == 0) return (new TlsCheck(Failure: "No address", AddressUnavailable: true), null, false);
 
             using var client = addressFamily.HasValue ? new TcpClient(addressFamily.Value) : new TcpClient();
             await client.ConnectAsync(addresses, url.Port, timeoutSource.Token).ConfigureAwait(false);
@@ -58,11 +74,8 @@ internal static class CertificateChecker
                 (_, remoteCertificate, chain, errors) =>
                     CaptureValidationResult(remoteCertificate, chain, errors, capture));
 
-            await sslStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
-            {
-                TargetHost = url.IdnHost,
-                CertificateChainPolicy = certificateChainPolicy
-            }, timeoutSource.Token).ConfigureAwait(false);
+            await sslStream.AuthenticateAsClientAsync(CreateClientOptions(url, certificateChainPolicy,
+                legacyProtocols), timeoutSource.Token).ConfigureAwait(false);
 
             var check = capture.Certificate is { } certificate
                 ? new TlsCheck(certificate, sslStream.SslProtocol)
@@ -74,23 +87,53 @@ internal static class CertificateChecker
                     .ConfigureAwait(false);
             }
 
-            return (check, hsts);
+            return (check, hsts, false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutSource.IsCancellationRequested)
         {
             return (new TlsCheck(capture.Certificate, Failure: capture.ValidationFailure ??
-                (connected ? "TLS timed out" : "Connection timed out")), null);
+                (connected ? "TLS timed out" : "Connection timed out")), null, false);
         }
         catch (SocketException exception)
         {
             return (DescribeSocketFailure(exception.SocketErrorCode, connected, capture.Certificate,
-                capture.ValidationFailure), null);
+                capture.ValidationFailure), null, false);
         }
-        catch (Exception exception) when (exception is AuthenticationException or IOException or CryptographicException)
+        catch (Exception exception) when (exception is AuthenticationException or IOException
+                                          or CryptographicException or PlatformNotSupportedException)
         {
-            return (new TlsCheck(capture.Certificate, Failure: capture.ValidationFailure ?? "TLS failed"), null);
+            return (new TlsCheck(capture.Certificate, Failure: capture.ValidationFailure ?? "TLS failed"),
+                null, ShouldRetryWithLegacyProtocols(exception, legacyProtocols, capture));
         }
     }
+
+    private static SslClientAuthenticationOptions CreateClientOptions(Uri url,
+        X509ChainPolicy? certificateChainPolicy, bool legacyProtocols)
+    {
+        var options = new SslClientAuthenticationOptions
+        {
+            TargetHost = url.IdnHost,
+            CertificateChainPolicy = certificateChainPolicy
+        };
+        if (legacyProtocols)
+        {
+#pragma warning disable CA5397, SYSLIB0039 // Deprecated protocols must be offered to report their use.
+            options.EnabledSslProtocols = SslProtocols.Tls | SslProtocols.Tls11 |
+                                          SslProtocols.Tls12 | SslProtocols.Tls13;
+#pragma warning restore CA5397, SYSLIB0039
+        }
+
+        return options;
+    }
+
+    /// <summary>
+    /// A handshake that failed before any server certificate arrived can mean the server only
+    /// speaks a deprecated protocol, which deserves one more probe with them explicitly enabled.
+    /// </summary>
+    private static bool ShouldRetryWithLegacyProtocols(Exception exception, bool legacyProtocols,
+        ValidationCapture capture) =>
+        !legacyProtocols && capture.ValidationFailure is null &&
+        exception is AuthenticationException or IOException;
 
     /// <summary>
     /// Captures the server certificate and any validation failure and accepts the connection
