@@ -33,6 +33,8 @@ Press Ctrl+C during a run to cancel ongoing checks and exit with code 130.
 | `-t`, `--elapsed-time` | Shows how long the checks took. |
 | `-d`, `--remaining-days <days>` | Shows certificates with that many calendar days left or fewer. Use `-d 0` for certificates expiring today or already expired. Results with no expiration date stay visible. |
 | `--fail-on-error` | Exits with code 1 on a DNS lookup, connection, or TLS check failure, or if DNSSEC is invalid. Only a missing address for one IP version is tolerated, and then the other version must pass its TLS check. A connection failure on one IP version, such as an IPv6 timeout while IPv4 succeeds, still fails the run. Failed checks stay visible when filtering by expiration. |
+| `--timeout <seconds>` | Seconds to wait for each DNS, TLS and HTTPS check. Defaults to 10. |
+| `--parallelism <count>` | Maximum number of targets checked at the same time. Defaults to 20. |
 | `-?`, `-h`, `--help` | Shows command help. |
 | `--version` | Shows the installed version of `wcc`. |
 

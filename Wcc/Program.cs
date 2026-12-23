@@ -44,12 +44,13 @@ internal static class Program
         {
             var parallelOptions = new ParallelOptions
             {
-                MaxDegreeOfParallelism = 20,
+                MaxDegreeOfParallelism = config.Parallelism,
                 CancellationToken = cancellation.Token
             };
             await Parallel.ForEachAsync(config.Urls, parallelOptions, async (url, token) =>
             {
-                certificateInfos.Add(await CertificateChecker.GetCertificateInfoAsync(url, token));
+                certificateInfos.Add(await CertificateChecker.GetCertificateInfoAsync(url, token,
+                    TimeSpan.FromSeconds(config.TimeoutSeconds)));
             });
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)

@@ -1,9 +1,11 @@
 using System.CommandLine;
 using System.Globalization;
+using Wcc.Checks;
 
 namespace Wcc.Cli;
 
-internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays, bool ShowElapsedTime, bool FailOnError)
+internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays, bool ShowElapsedTime,
+    bool FailOnError, int TimeoutSeconds, int Parallelism)
 {
     internal static int Parse(string[] args, TextWriter error, out AppConfig? config)
     {
@@ -34,6 +36,16 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
         {
             Description = "Exit with a nonzero code on TLS failures or invalid DNSSEC"
         };
+        var timeoutOption = new Option<int>("--timeout")
+        {
+            Description = "Seconds to wait for each DNS, TLS and HTTPS check",
+            DefaultValueFactory = _ => (int)NetworkDefaults.Timeout.TotalSeconds
+        };
+        var parallelismOption = new Option<int>("--parallelism")
+        {
+            Description = "Maximum number of targets checked at the same time",
+            DefaultValueFactory = _ => 20
+        };
 
         var rootCommand = new RootCommand("Web Check CLI (wcc)")
         {
@@ -41,7 +53,9 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
             fileOption,
             elapsedTimeOption,
             remainingDaysOption,
-            failOnErrorOption
+            failOnErrorOption,
+            timeoutOption,
+            parallelismOption
         };
 
         AppConfig? parsedConfig = null;
@@ -49,12 +63,26 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
         {
             var file = parseResult.GetValue(fileOption);
             var remainingDays = parseResult.GetValue(remainingDaysOption);
+            var timeoutSeconds = parseResult.GetValue(timeoutOption);
+            var parallelism = parseResult.GetValue(parallelismOption);
             var arguments = parseResult.GetRequiredValue(urlsArgument);
             List<Uri> urls = [];
 
             if (remainingDays < 0)
             {
                 error.WriteLine("Remaining days must be zero or more.");
+                return 1;
+            }
+
+            if (timeoutSeconds is < 1 or > 3600)
+            {
+                error.WriteLine("Timeout must be between 1 and 3600 seconds.");
+                return 1;
+            }
+
+            if (parallelism is < 1 or > 1024)
+            {
+                error.WriteLine("Parallelism must be between 1 and 1024.");
                 return 1;
             }
 
@@ -96,7 +124,8 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
             }
 
             parsedConfig = new AppConfig(urls, remainingDays,
-                parseResult.GetValue(elapsedTimeOption), parseResult.GetValue(failOnErrorOption));
+                parseResult.GetValue(elapsedTimeOption), parseResult.GetValue(failOnErrorOption),
+                timeoutSeconds, parallelism);
             return 0;
         });
 

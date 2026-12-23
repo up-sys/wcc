@@ -97,6 +97,24 @@ public class CliTests
     }
 
     [Fact]
+    public void ParsesTimeoutAndParallelism()
+    {
+        using var error = new StringWriter();
+
+        Assert.Equal(0, AppConfig.Parse(
+            ["example.com", "--timeout", "30", "--parallelism", "5"], error, out var config));
+
+        Assert.Equal(30, config!.TimeoutSeconds);
+        Assert.Equal(5, config.Parallelism);
+
+        Assert.Equal(1, AppConfig.Parse(["example.com", "--timeout", "0"], error, out config));
+        Assert.Null(config);
+        Assert.Equal(1, AppConfig.Parse(["example.com", "--parallelism", "0"], error, out config));
+        Assert.Null(config);
+        Assert.NotEmpty(error.ToString());
+    }
+
+    [Fact]
     public void RejectsNegativeRemainingDays()
     {
         using var error = new StringWriter();

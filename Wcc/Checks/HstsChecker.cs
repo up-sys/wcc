@@ -33,18 +33,21 @@ internal static partial class HstsChecker
         UseProxy = false
     })
     {
-        Timeout = NetworkDefaults.Timeout,
+        // The per-request linked token source applies the effective timeout.
+        Timeout = Timeout.InfiniteTimeSpan,
         DefaultRequestVersion = HttpVersion.Version20,
         DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower
     };
 
     internal static async Task<HstsStatus> GetStatusAsync(Uri url, CancellationToken cancellationToken,
-        HttpClient? client = null)
+        HttpClient? client = null, TimeSpan timeout = default)
     {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(timeout == default ? NetworkDefaults.Timeout : timeout);
         try
         {
             using var response = await (client ?? Client)
-                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
             return response.Headers.NonValidated.TryGetValues(HeaderName, out var values)
                 ? CombineHeaders(values)
                 : HstsStatus.Off;

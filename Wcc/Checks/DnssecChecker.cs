@@ -17,15 +17,17 @@ internal static class DnssecChecker
 
     private static readonly HttpClient Client = new()
     {
-        Timeout = NetworkDefaults.Timeout,
+        // The per-request linked token source applies the effective timeout.
+        Timeout = Timeout.InfiniteTimeSpan,
         MaxResponseContentBufferSize = 1024 * 1024
     };
 
-    internal static async Task<DnssecStatus> GetStatusAsync(string host, CancellationToken cancellationToken)
+    internal static async Task<DnssecStatus> GetStatusAsync(string host, CancellationToken cancellationToken,
+        TimeSpan timeout = default)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(NetworkDefaults.Timeout);
-        var status = await GetStatusAsync(host, Client, timeout.Token).ConfigureAwait(false);
+        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(timeout == default ? NetworkDefaults.Timeout : timeout);
+        var status = await GetStatusAsync(host, Client, timeoutSource.Token).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         return status;
     }
