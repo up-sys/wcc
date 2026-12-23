@@ -47,8 +47,15 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
         rootCommand.SetAction(parseResult =>
         {
             var file = parseResult.GetValue(fileOption);
+            var remainingDays = parseResult.GetValue(remainingDaysOption);
             var arguments = parseResult.GetRequiredValue(urlsArgument);
             List<Uri> urls = [];
+
+            if (remainingDays < 0)
+            {
+                error.WriteLine("Remaining days must be zero or more.");
+                return 1;
+            }
 
             for (var index = 0; index < arguments.Length; index++)
             {
@@ -72,7 +79,7 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
                 return 1;
             }
 
-            parsedConfig = new AppConfig(urls, parseResult.GetValue(remainingDaysOption),
+            parsedConfig = new AppConfig(urls, remainingDays,
                 parseResult.GetValue(elapsedTimeOption), parseResult.GetValue(failOnErrorOption));
             return 0;
         });

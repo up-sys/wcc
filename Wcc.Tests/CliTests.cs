@@ -97,6 +97,17 @@ public class CliTests
     }
 
     [Fact]
+    public void RejectsNegativeRemainingDays()
+    {
+        using var error = new StringWriter();
+
+        Assert.Equal(1, AppConfig.Parse(["example.com", "-d", "-5"], error, out var config));
+
+        Assert.Null(config);
+        Assert.Contains("zero or more", error.ToString());
+    }
+
+    [Fact]
     public void ReportsMissingUrlFile()
     {
         var path = Path.Combine(Path.GetTempPath(), $"wcc-{Guid.NewGuid():N}.txt");
