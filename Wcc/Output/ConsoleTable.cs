@@ -96,18 +96,22 @@ internal class Text
 
     internal void Write()
     {
+        // Change the console color only when a run of same-colored fragments starts,
+        // which keeps console API calls low for wide tables.
+        ConsoleColor? current = null;
         foreach (var frag in fragments)
         {
-            if (!frag.Color.HasValue)
+            if (frag.Color != current)
             {
-                Console.Write(frag.Value);
-                continue;
+                if (current.HasValue) Console.ResetColor();
+                if (frag.Color.HasValue) Console.ForegroundColor = frag.Color.Value;
+                current = frag.Color;
             }
 
-            Console.ForegroundColor = frag.Color.Value;
             Console.Write(frag.Value);
-            Console.ResetColor();
         }
+
+        if (current.HasValue) Console.ResetColor();
     }
 }
 
