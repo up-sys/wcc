@@ -38,9 +38,23 @@ public class CliTests
     [InlineData(@"example.com\admin")]
     [InlineData("https://exa\tmple.com")]
     [InlineData("https://exa\nmple.com")]
+    [InlineData("0.0.0.0")]
+    [InlineData("[::]:8443")]
     public void RejectsInvalidTargets(string input)
     {
         Assert.False(UrlHelper.TryParse(input, out _));
+    }
+
+    [Theory]
+    [InlineData(253, true)]
+    [InlineData(254, false)]
+    public void LimitsHostNameLength(int length, bool accepted)
+    {
+        var labels = string.Concat(Enumerable.Repeat(new string('a', 49) + ".", 5));
+        var host = labels + new string('b', length - labels.Length);
+
+        Assert.Equal(accepted, UrlHelper.TryParse(host, out _));
+        Assert.Equal(accepted, UrlHelper.TryParse(host + ".", out _));
     }
 
     [Fact]

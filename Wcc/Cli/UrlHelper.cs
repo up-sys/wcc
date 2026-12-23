@@ -1,9 +1,13 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
 
 namespace Wcc.Cli;
 
 internal static class UrlHelper
 {
+    // The DNS limit for a name in text form, not counting an optional trailing dot.
+    private const int MaxHostNameLength = 253;
+
     internal static IEnumerable<Uri> GetUrlsFromFile(string path)
     {
         var lineNumber = 0;
@@ -43,7 +47,7 @@ internal static class UrlHelper
         if (authority.IsEmpty || authority.Contains('@') || authority[^1] == ':' ||
             !Uri.TryCreate(text, UriKind.Absolute, out var candidate) ||
             candidate.HostNameType is not (UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6) ||
-            candidate.Port is < 1 or > 65535)
+            candidate.Port is < 1 or > 65535 || !IsUsableHost(candidate.IdnHost))
         {
             return false;
         }
@@ -51,4 +55,12 @@ internal static class UrlHelper
         url = candidate;
         return true;
     }
+
+    /// <summary>
+    /// Rejects hosts that the resolver refuses outright: overlong names and the unspecified
+    /// addresses 0.0.0.0 and ::, which cannot be connected to.
+    /// </summary>
+    private static bool IsUsableHost(string host) => IPAddress.TryParse(host, out var address)
+        ? !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any)
+        : host.TrimEnd('.').Length <= MaxHostNameLength;
 }

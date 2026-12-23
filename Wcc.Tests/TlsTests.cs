@@ -238,6 +238,17 @@ public class TlsTests
         await server;
     }
 
+    [Fact]
+    public async Task ReportsAnUnexpectedErrorAsAFailureOfThatTarget()
+    {
+        // The resolver throws for the unspecified address; the command line rejects it earlier.
+        var info = await CertificateChecker.GetCertificateInfoAsync(new Uri("https://0.0.0.0"),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(info.HasFailure);
+        Assert.Equal("Check failed (ArgumentException)", info.Primary.Failure);
+    }
+
     private static async Task ServeHttpsWithHstsAsync(TcpListener listener, X509Certificate2 certificate,
         CancellationToken token, string? response = null)
     {

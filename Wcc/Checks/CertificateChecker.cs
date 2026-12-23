@@ -16,6 +16,21 @@ internal static class CertificateChecker
     internal static async Task<CertificateInfo> GetCertificateInfoAsync(Uri url, CancellationToken cancellationToken,
         TimeSpan timeout = default)
     {
+        try
+        {
+            return await CheckTargetAsync(url, timeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // An unexpected error in one target must not discard the results of the others.
+            return new CertificateInfo(url, new TlsCheck(Failure: $"Check failed ({exception.GetType().Name})"),
+                null, DnssecStatus.Unknown);
+        }
+    }
+
+    private static async Task<CertificateInfo> CheckTargetAsync(Uri url, TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
         if (timeout == default) timeout = NetworkDefaults.Timeout;
         var checkProtocols = CheckIPv6.Value;
         var dnssecTask = DnssecChecker.GetStatusAsync(url.IdnHost, cancellationToken, timeout);
