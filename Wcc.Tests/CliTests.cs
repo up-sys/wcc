@@ -58,6 +58,18 @@ public class CliTests
     }
 
     [Fact]
+    public void AcceptsLeadingIPv6TargetsInBrackets()
+    {
+        using var error = new StringWriter();
+
+        var exitCode = AppConfig.Parse(["[2001:db8::1]", "[2001:db8::2]", "example.com"], error, out var config);
+
+        Assert.Equal(0, exitCode);
+        Assert.Empty(error.ToString());
+        Assert.Equal(["2001:db8::1", "2001:db8::2", "example.com"], config!.Urls.Select(url => url.IdnHost));
+    }
+
+    [Fact]
     public void FileTargetsUseTheSameParserAndKeepPathCase()
     {
         var path = Path.GetTempFileName();

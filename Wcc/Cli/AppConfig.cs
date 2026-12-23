@@ -87,9 +87,24 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
             return 0;
         });
 
-        var exitCode = rootCommand.Parse(args).Invoke(new InvocationConfiguration { Error = error });
+        var exitCode = rootCommand.Parse(EscapeLeadingIPv6Targets(args)).Invoke(new InvocationConfiguration { Error = error });
         config = parsedConfig;
         return exitCode;
+    }
+
+    /// <summary>
+    /// System.CommandLine reads leading arguments in brackets as directives, which would reject
+    /// a target such as [2001:db8::1]. Adding the scheme makes it an ordinary argument.
+    /// </summary>
+    private static string[] EscapeLeadingIPv6Targets(string[] args)
+    {
+        var escaped = args.ToArray();
+        for (var index = 0; index < escaped.Length && escaped[index].StartsWith('['); index++)
+        {
+            if (UrlHelper.TryParse(escaped[index], out var url)) escaped[index] = url.OriginalString;
+        }
+
+        return escaped;
     }
 
     private static bool IsValidRanges(int? remainingDays, int timeoutSeconds, int parallelism, TextWriter error)
