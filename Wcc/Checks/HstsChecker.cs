@@ -44,7 +44,7 @@ internal static partial class HstsChecker
             using var response = await (client ?? Client)
                 .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
             return response.Headers.NonValidated.TryGetValues(HeaderName, out var values)
-                ? ParseHeader(values.FirstOrDefault())
+                ? CombineHeaders(values)
                 : HstsStatus.Off;
         }
         catch (HttpRequestException)
@@ -59,6 +59,18 @@ internal static partial class HstsChecker
         {
             return HstsStatus.Unknown;
         }
+    }
+
+    /// <summary>
+    /// Combines multiple Strict-Transport-Security header values. How clients combine duplicate
+    /// headers is not standardized, so the result is only considered enabled when every header is
+    /// valid and enables HSTS; preload applies when any header requests it.
+    /// </summary>
+    internal static HstsStatus CombineHeaders(IEnumerable<string?> values)
+    {
+        var statuses = values.Select(ParseHeader).ToArray();
+        if (statuses.Contains(HstsStatus.Off)) return HstsStatus.Off;
+        return statuses.Contains(HstsStatus.Preload) ? HstsStatus.Preload : HstsStatus.On;
     }
 
     private static HstsStatus ParseHeader(string? header)

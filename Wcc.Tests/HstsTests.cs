@@ -37,6 +37,29 @@ public class HstsTests
         Assert.Equal(expected, status.ToString());
     }
 
+    [Theory]
+    [InlineData(new[] { "max-age=31536000; preload", "max-age=31536000" }, "Preload")]
+    [InlineData(new[] { "max-age=31536000", "max-age=31536000" }, "On")]
+    [InlineData(new[] { "max-age=31536000", "max-age=0" }, "Off")]
+    [InlineData(new[] { "max-age=31536000", "invalid header" }, "Off")]
+    public async Task CombinesMultipleHstsHeaders(string[] headers, string expected)
+    {
+        using var client = new HttpClient(new StubHandler(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK);
+            foreach (var header in headers)
+            {
+                response.Headers.TryAddWithoutValidation("Strict-Transport-Security", header);
+            }
+
+            return response;
+        }));
+
+        var status = await HstsChecker.GetStatusAsync(Url, TestContext.Current.CancellationToken, client);
+
+        Assert.Equal(expected, status.ToString());
+    }
+
     [Fact]
     public async Task ReportsUnknownWhenNoHttpsResponseIsAvailable()
     {
