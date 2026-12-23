@@ -86,25 +86,21 @@ internal static partial class HstsChecker
             await sslStream.FlushAsync(cancellationToken).ConfigureAwait(false);
 
             using var reader = new StreamReader(sslStream, Encoding.ASCII, false, 1024, leaveOpen: true);
-            var statusLine = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
-            if (statusLine is null || !statusLine.StartsWith("HTTP/", StringComparison.OrdinalIgnoreCase))
+            string? statusLine;
+            List<string>? hstsValues;
+            do
             {
-                return null;
-            }
-
-            List<string>? hstsValues = null;
-            string? line;
-            while ((line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false)) is { Length: > 0 })
-            {
-                var separator = line.IndexOf(':');
-                if (separator > 0 &&
-                    string.Equals(line[..separator].Trim(), HeaderName, StringComparison.OrdinalIgnoreCase))
+                statusLine = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                if (statusLine is null || !statusLine.StartsWith("HTTP/", StringComparison.OrdinalIgnoreCase))
                 {
-                    (hstsValues ??= []).Add(line[(separator + 1)..].Trim());
+                    return null;
                 }
-            }
 
-            return CombineHeaders(hstsValues ?? []);
+                hstsValues = await ReadHstsValuesAsync(reader, cancellationToken).ConfigureAwait(false);
+                if (hstsValues is null) return null;
+            } while (IsInterimResponse(statusLine));
+
+            return CombineHeaders(hstsValues);
         }
         catch (Exception exception) when (exception is IOException or OperationCanceledException
                                           or ObjectDisposedException or ArgumentException
@@ -112,6 +108,38 @@ internal static partial class HstsChecker
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Reads one header block and returns its HSTS values, or null when the connection ends before
+    /// the blank line that completes the block, because the missing part could contain the header.
+    /// </summary>
+    private static async Task<List<string>?> ReadHstsValuesAsync(StreamReader reader,
+        CancellationToken cancellationToken)
+    {
+        var values = new List<string>();
+        while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+        {
+            if (line.Length == 0) return values;
+
+            var separator = line.IndexOf(':');
+            if (separator > 0 &&
+                string.Equals(line[..separator].Trim(), HeaderName, StringComparison.OrdinalIgnoreCase))
+            {
+                values.Add(line[(separator + 1)..].Trim());
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Responses such as 103 Early Hints precede the final one. 101 is final because it ends HTTP.
+    /// </summary>
+    private static bool IsInterimResponse(string statusLine)
+    {
+        var parts = statusLine.Split(' ', 3);
+        return parts.Length > 1 && parts[1] is ['1', _, _] and not "101";
     }
 
     /// <summary>

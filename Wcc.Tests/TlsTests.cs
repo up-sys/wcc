@@ -238,6 +238,21 @@ public class TlsTests
         await server;
     }
 
+    [Theory]
+    // A connection lost inside the headers proves nothing about the missing ones.
+    [InlineData("HTTP/1.1 200 OK\r\nServer: test\r\n", null)]
+    [InlineData("HTTP/1.1 200 OK\r\nStrict-Transport-Security: max-age=1", null)]
+    [InlineData("HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n", null)]
+    [InlineData("HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n" +
+                "HTTP/1.1 200 OK\r\nStrict-Transport-Security: max-age=100\r\n\r\n", "On")]
+    [InlineData("HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\n\r\n", "Off")]
+    public async Task ReadsHstsOnlyFromACompleteFinalResponse(string response, string? expected)
+    {
+        var (status, _) = await RequestHstsAsync(new Uri("https://localhost/"), response);
+
+        Assert.Equal(expected, status?.ToString());
+    }
+
     [Fact]
     public async Task ReplacesUnprintableCharactersInTheIssuer()
     {
@@ -262,8 +277,45 @@ public class TlsTests
         Assert.Equal("Check failed (ArgumentException)", info.Primary.Failure);
     }
 
-    private static async Task ServeHttpsWithHstsAsync(TcpListener listener, X509Certificate2 certificate,
-        CancellationToken token, string? response = null)
+    /// <summary>
+    /// Requests the HSTS status over a local TLS connection from a server that ends the
+    /// connection after the response. The URL only shapes the request.
+    /// </summary>
+    private static async Task<(HstsStatus? Status, string Request)> RequestHstsAsync(Uri url, string response)
+    {
+        using var key = RSA.Create(2048);
+        using var certificate = CreateServerRequest(key, "localhost").CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+        using var windowsCertificate = LoadWindowsServerCertificate(certificate);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var server = ServeHttpsWithHstsAsync(listener, windowsCertificate ?? certificate, timeout.Token, response,
+            endAfterResponse: true);
+        using var client = new TcpClient();
+        await client.ConnectAsync((IPEndPoint)listener.LocalEndpoint, timeout.Token);
+        await using var sslStream = new SslStream(client.GetStream());
+        await sslStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+        {
+            TargetHost = "localhost",
+            CertificateChainPolicy = new X509ChainPolicy
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                CustomTrustStore = { certificate },
+                RevocationMode = X509RevocationMode.NoCheck,
+                DisableCertificateDownloads = true
+            }
+        }, timeout.Token);
+
+        var status = await HstsChecker.TryGetStatusFromStreamAsync(sslStream, url, timeout.Token);
+        Assert.False(timeout.IsCancellationRequested);
+        await sslStream.DisposeAsync();
+        return (status, await server);
+    }
+
+    private static async Task<string> ServeHttpsWithHstsAsync(TcpListener listener, X509Certificate2 certificate,
+        CancellationToken token, string? response = null, bool endAfterResponse = false)
     {
         using var connection = await listener.AcceptTcpClientAsync(token);
         await using var stream = new SslStream(connection.GetStream());
@@ -292,11 +344,15 @@ public class TlsTests
                            "Connection: close\r\n\r\n";
         await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(responseBody), token);
         await stream.FlushAsync(token);
+        if (endAfterResponse) await stream.ShutdownAsync();
         // Keep the connection open until the client closes it; tearing down right after the
         // write races with the client's read and can discard the response.
+        var request = System.Text.Encoding.ASCII.GetString(buffer, 0, total);
         while (await stream.ReadAsync(buffer, token) > 0)
         {
         }
+
+        return request;
     }
 
     [Fact]
