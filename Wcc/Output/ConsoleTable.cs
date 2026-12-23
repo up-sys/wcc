@@ -83,7 +83,7 @@ internal class Text
         Length = length;
     }
 
-    public Text(string value, ConsoleColor? color) : this([new TextFragment(value, color)], value.Length)
+    public Text(string value, ConsoleColor? color) : this([new TextFragment(value, color)], DisplayWidth.Of(value))
     {
     }
 

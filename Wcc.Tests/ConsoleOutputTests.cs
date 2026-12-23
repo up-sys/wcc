@@ -58,17 +58,52 @@ public class ConsoleOutputTests
     }
 
     [Theory]
-[InlineData(0, 547, "0s 547ms")]
-[InlineData(65, 0, "65s 0ms")]
-[InlineData(3600, 0, "1h 0m 0s")]
-[InlineData(7325, 250, "2h 2m 5s")]
-public void FormatsElapsedTime(int seconds, int milliseconds, string expected)
-{
-    var elapsed = TimeSpan.FromSeconds(seconds).Add(TimeSpan.FromMilliseconds(milliseconds));
-    Assert.Equal(expected, ElapsedTime.Format(elapsed));
-}
+    [InlineData(0, 547, "0s 547ms")]
+    [InlineData(65, 0, "65s 0ms")]
+    [InlineData(3600, 0, "1h 0m 0s")]
+    [InlineData(7325, 250, "2h 2m 5s")]
+    public void FormatsElapsedTime(int seconds, int milliseconds, string expected)
+    {
+        var elapsed = TimeSpan.FromSeconds(seconds).Add(TimeSpan.FromMilliseconds(milliseconds));
+        Assert.Equal(expected, ElapsedTime.Format(elapsed));
+    }
 
-private static string Render(CertificateInfo info)
+    [Fact]
+    public void AlignsColumnsAcrossWideCharacters()
+    {
+        var narrow = new CertificateInfo(new Uri("https://narrow.example"),
+            new TlsCheck(new CertificateDetails("CA", DateTime.UtcNow.AddDays(30), "f", false)),
+            null, DnssecStatus.Valid, HstsStatus.On);
+        var wide = new CertificateInfo(new Uri("https://wide.example"),
+            new TlsCheck(new CertificateDetails("測試機構", DateTime.UtcNow.AddDays(30), "f", false)),
+            null, DnssecStatus.Valid, HstsStatus.On);
+
+        var table = new Table();
+        table.AddRow(CertificateConsoleFormatter.ToRow(narrow, Today));
+        table.AddRow(CertificateConsoleFormatter.ToRow(wide, Today));
+        using var output = new StringWriter();
+        var originalOutput = Console.Out;
+        string rendered;
+        try
+        {
+            Console.SetOut(output);
+            table.Write();
+            rendered = output.ToString();
+        }
+        finally
+        {
+            Console.SetOut(originalOutput);
+        }
+
+        var lines = rendered.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, lines.Length);
+        // The DNSSEC column must start at the same display column in both rows.
+        Assert.Equal(
+            DisplayWidth.Of(lines[0][..lines[0].IndexOf("DNSSEC", StringComparison.Ordinal)]),
+            DisplayWidth.Of(lines[1][..lines[1].IndexOf("DNSSEC", StringComparison.Ordinal)]));
+    }
+
+    private static string Render(CertificateInfo info)
     {
         var table = new Table();
         table.AddRow(CertificateConsoleFormatter.ToRow(info, Today));
