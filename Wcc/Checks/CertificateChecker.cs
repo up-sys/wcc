@@ -33,8 +33,7 @@ internal static class CertificateChecker
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(NetworkDefaults.Timeout);
-        CertificateDetails? certificate = null;
-        string? validationFailure = null;
+        var capture = new ValidationCapture();
         var connected = false;
 
         try
@@ -56,13 +55,13 @@ internal static class CertificateChecker
                         (flags, status) => flags | status.Status) ?? X509ChainStatusFlags.NoError;
                     var untrustedIssuer = (chainErrors &
                         (X509ChainStatusFlags.UntrustedRoot | X509ChainStatusFlags.PartialChain)) != 0;
-                    certificate = new CertificateDetails(GetIssuer(cert.IssuerName), cert.NotAfter.ToUniversalTime(),
-                        cert.GetCertHashString(HashAlgorithmName.SHA256), untrustedIssuer);
-                    validationFailure = DescribeValidationFailure(cert, errors, chainErrors, untrustedIssuer);
+                    capture.Capture(new CertificateDetails(GetIssuer(cert.IssuerName), cert.NotAfter.ToUniversalTime(),
+                        cert.GetCertHashString(HashAlgorithmName.SHA256), untrustedIssuer),
+                        DescribeValidationFailure(cert, errors, chainErrors, untrustedIssuer));
                 }
                 else
                 {
-                    validationFailure = "No server certificate";
+                    capture.Capture(null, "No server certificate");
                 }
 
                 return errors == SslPolicyErrors.None;
@@ -74,22 +73,42 @@ internal static class CertificateChecker
                 CertificateChainPolicy = certificateChainPolicy
             }, timeout.Token).ConfigureAwait(false);
 
-            return certificate != null
+            return capture.Certificate is { } certificate
                 ? new TlsCheck(certificate, sslStream.SslProtocol)
                 : new TlsCheck(Failure: "No server certificate");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeout.IsCancellationRequested)
         {
-            return new TlsCheck(certificate, Failure: validationFailure ??
+            return new TlsCheck(capture.Certificate, Failure: capture.ValidationFailure ??
                 (connected ? "TLS timed out" : "Connection timed out"));
         }
         catch (SocketException exception)
         {
-            return DescribeSocketFailure(exception.SocketErrorCode, connected, certificate, validationFailure);
+            return DescribeSocketFailure(exception.SocketErrorCode, connected, capture.Certificate, capture.ValidationFailure);
         }
         catch (Exception exception) when (exception is AuthenticationException or IOException or CryptographicException)
         {
-            return new TlsCheck(certificate, Failure: validationFailure ?? "TLS failed");
+            return new TlsCheck(capture.Certificate, Failure: capture.ValidationFailure ?? "TLS failed");
+        }
+    }
+
+    /// <summary>
+    /// Carries validation results between the TLS callback and the catch blocks. The callback can
+    /// run concurrently with timeout handling, so writes are published with release semantics and
+    /// a reader that observes the certificate also observes the failure written before it.
+    /// </summary>
+    private sealed class ValidationCapture
+    {
+        private CertificateDetails? _certificate;
+        private string? _validationFailure;
+
+        internal CertificateDetails? Certificate => Volatile.Read(ref _certificate);
+        internal string? ValidationFailure => Volatile.Read(ref _validationFailure);
+
+        internal void Capture(CertificateDetails? certificate, string? validationFailure)
+        {
+            Volatile.Write(ref _validationFailure, validationFailure);
+            Volatile.Write(ref _certificate, certificate);
         }
     }
 
