@@ -54,26 +54,9 @@ internal static class CertificateChecker
             await client.ConnectAsync(addresses, url.Port, timeoutSource.Token).ConfigureAwait(false);
             connected = true;
 
-            await using var sslStream = new SslStream(client.GetStream(), false, (_, remoteCertificate, chain, errors) =>
-            {
-                if (remoteCertificate != null)
-                {
-                    using var cert = new X509Certificate2(remoteCertificate);
-                    var chainErrors = chain?.ChainStatus.Aggregate(X509ChainStatusFlags.NoError,
-                        (flags, status) => flags | status.Status) ?? X509ChainStatusFlags.NoError;
-                    var untrustedIssuer = (chainErrors &
-                        (X509ChainStatusFlags.UntrustedRoot | X509ChainStatusFlags.PartialChain)) != 0;
-                    capture.Capture(new CertificateDetails(GetIssuer(cert.IssuerName), cert.NotAfter.ToUniversalTime(),
-                        cert.GetCertHashString(HashAlgorithmName.SHA256), untrustedIssuer),
-                        DescribeValidationFailure(cert, errors, chainErrors, untrustedIssuer));
-                }
-                else
-                {
-                    capture.Capture(null, "No server certificate");
-                }
-
-                return errors == SslPolicyErrors.None;
-            });
+            await using var sslStream = new SslStream(client.GetStream(), false,
+                (_, remoteCertificate, chain, errors) =>
+                    CaptureValidationResult(remoteCertificate, chain, errors, capture));
 
             await sslStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
             {
@@ -87,10 +70,7 @@ internal static class CertificateChecker
             HstsStatus? hsts = null;
             if (requestHsts && check.Failure is null)
             {
-                // The connection is already authenticated; reuse it for the HTTP request.
-                using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                requestTimeout.CancelAfter(timeout);
-                hsts = await HstsChecker.TryGetStatusFromStreamAsync(sslStream, url, requestTimeout.Token)
+                hsts = await ReadHstsFromStreamAsync(sslStream, url, timeout, cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -110,6 +90,44 @@ internal static class CertificateChecker
         {
             return (new TlsCheck(capture.Certificate, Failure: capture.ValidationFailure ?? "TLS failed"), null);
         }
+    }
+
+    /// <summary>
+    /// Captures the server certificate and any validation failure and accepts the connection
+    /// only when the system validation reports no errors.
+    /// </summary>
+    private static bool CaptureValidationResult(X509Certificate? remoteCertificate, X509Chain? chain,
+        SslPolicyErrors errors, ValidationCapture capture)
+    {
+        if (remoteCertificate != null)
+        {
+            using var cert = new X509Certificate2(remoteCertificate);
+            var chainErrors = chain?.ChainStatus.Aggregate(X509ChainStatusFlags.NoError,
+                (flags, status) => flags | status.Status) ?? X509ChainStatusFlags.NoError;
+            var untrustedIssuer = (chainErrors &
+                (X509ChainStatusFlags.UntrustedRoot | X509ChainStatusFlags.PartialChain)) != 0;
+            capture.Capture(new CertificateDetails(GetIssuer(cert.IssuerName), cert.NotAfter.ToUniversalTime(),
+                cert.GetCertHashString(HashAlgorithmName.SHA256), untrustedIssuer),
+                DescribeValidationFailure(cert, errors, chainErrors, untrustedIssuer));
+        }
+        else
+        {
+            capture.Capture(null, "No server certificate");
+        }
+
+        return errors == SslPolicyErrors.None;
+    }
+
+    /// <summary>
+    /// Reads the HSTS header over the already authenticated TLS connection with its own deadline.
+    /// </summary>
+    private static async Task<HstsStatus?> ReadHstsFromStreamAsync(SslStream sslStream, Uri url,
+        TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        requestTimeout.CancelAfter(timeout);
+        return await HstsChecker.TryGetStatusFromStreamAsync(sslStream, url, requestTimeout.Token)
+            .ConfigureAwait(false);
     }
 
     /// <summary>

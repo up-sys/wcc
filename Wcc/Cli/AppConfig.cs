@@ -66,57 +66,15 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
             var timeoutSeconds = parseResult.GetValue(timeoutOption);
             var parallelism = parseResult.GetValue(parallelismOption);
             var arguments = parseResult.GetRequiredValue(urlsArgument);
-            List<Uri> urls = [];
 
-            if (remainingDays < 0)
-            {
-                error.WriteLine("Remaining days must be zero or more.");
-                return 1;
-            }
+            if (!IsValidRanges(remainingDays, timeoutSeconds, parallelism, error)) return 1;
 
-            if (timeoutSeconds is < 1 or > 3600)
-            {
-                error.WriteLine("Timeout must be between 1 and 3600 seconds.");
-                return 1;
-            }
+            List<Uri> urls;
+            if (!TryParseTargets(arguments, error, out urls)) return 1;
 
-            if (parallelism is < 1 or > 1024)
-            {
-                error.WriteLine("Parallelism must be between 1 and 1024.");
-                return 1;
-            }
+            if (file != null && !TryAddFileUrls(file.FullName, urls, error)) return 1;
 
-            for (var index = 0; index < arguments.Length; index++)
-            {
-                if (!UrlHelper.TryParse(arguments[index], out var url))
-                {
-                    error.WriteLine($"Invalid URL in argument {index + 1}.");
-                    return 1;
-                }
-
-                urls.Add(url);
-            }
-
-            if (file != null && !TryAddFileUrls(file.FullName, urls, error))
-            {
-                return 1;
-            }
-
-            // Host comparison is case-insensitive and the default port is normalized by Uri,
-            // so "EXAMPLE.com", "example.com:443" and "example.com" are the same target.
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            var distinct = new List<Uri>(urls.Count);
-            foreach (var url in urls)
-            {
-                var key = string.Create(CultureInfo.InvariantCulture,
-                    $"{url.IdnHost}:{url.Port}{url.AbsolutePath}{url.Query}");
-                if (seen.Add(key))
-                {
-                    distinct.Add(url);
-                }
-            }
-
-            urls = distinct;
+            urls = Deduplicate(urls);
             if (urls.Count == 0)
             {
                 error.WriteLine("No valid URL found.");
@@ -132,6 +90,65 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
         var exitCode = rootCommand.Parse(args).Invoke(new InvocationConfiguration { Error = error });
         config = parsedConfig;
         return exitCode;
+    }
+
+    private static bool IsValidRanges(int? remainingDays, int timeoutSeconds, int parallelism, TextWriter error)
+    {
+        if (remainingDays < 0)
+        {
+            error.WriteLine("Remaining days must be zero or more.");
+            return false;
+        }
+
+        if (timeoutSeconds is < 1 or > 3600)
+        {
+            error.WriteLine("Timeout must be between 1 and 3600 seconds.");
+            return false;
+        }
+
+        if (parallelism is < 1 or > 1024)
+        {
+            error.WriteLine("Parallelism must be between 1 and 1024.");
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryParseTargets(string[] arguments, TextWriter error, out List<Uri> urls)
+    {
+        urls = [];
+        for (var index = 0; index < arguments.Length; index++)
+        {
+            if (!UrlHelper.TryParse(arguments[index], out var url))
+            {
+                error.WriteLine($"Invalid URL in argument {index + 1}.");
+                return false;
+            }
+
+            urls.Add(url);
+        }
+
+        return true;
+    }
+
+    private static List<Uri> Deduplicate(List<Uri> urls)
+    {
+        // Host comparison is case-insensitive and the default port is normalized by Uri,
+        // so "EXAMPLE.com", "example.com:443" and "example.com" are the same target.
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var distinct = new List<Uri>(urls.Count);
+        foreach (var url in urls)
+        {
+            var key = string.Create(CultureInfo.InvariantCulture,
+                $"{url.IdnHost}:{url.Port}{url.AbsolutePath}{url.Query}");
+            if (seen.Add(key))
+            {
+                distinct.Add(url);
+            }
+        }
+
+        return distinct;
     }
 
     private static bool TryAddFileUrls(string path, List<Uri> urls, TextWriter error)
