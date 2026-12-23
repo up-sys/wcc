@@ -176,9 +176,19 @@ public class TlsTests
         using var windowsCertificate = LoadWindowsServerCertificate(certificate);
         var server = ServeHttpsWithHstsAsync(listener, windowsCertificate ?? certificate, timeout.Token);
         using var client = new TcpClient();
-        await client.ConnectAsync(IPAddress.Loopback, port);
-        await using var sslStream = new SslStream(client.GetStream(), false, (_, _, _, _) => true);
-        await sslStream.AuthenticateAsClientAsync("localhost");
+        await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
+        await using var sslStream = new SslStream(client.GetStream());
+        await sslStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+        {
+            TargetHost = "localhost",
+            CertificateChainPolicy = new X509ChainPolicy
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                CustomTrustStore = { certificate },
+                RevocationMode = X509RevocationMode.NoCheck,
+                DisableCertificateDownloads = true
+            }
+        }, timeout.Token);
 
         var status = await HstsChecker.TryGetStatusFromStreamAsync(sslStream,
             new Uri($"https://localhost:{port}/path"), timeout.Token);
@@ -206,9 +216,19 @@ public class TlsTests
         var server = ServeHttpsWithHstsAsync(listener, windowsCertificate ?? certificate, timeout.Token,
             "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
         using var client = new TcpClient();
-        await client.ConnectAsync(IPAddress.Loopback, port);
-        await using var sslStream = new SslStream(client.GetStream(), false, (_, _, _, _) => true);
-        await sslStream.AuthenticateAsClientAsync("localhost");
+        await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
+        await using var sslStream = new SslStream(client.GetStream());
+        await sslStream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+        {
+            TargetHost = "localhost",
+            CertificateChainPolicy = new X509ChainPolicy
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                CustomTrustStore = { certificate },
+                RevocationMode = X509RevocationMode.NoCheck,
+                DisableCertificateDownloads = true
+            }
+        }, timeout.Token);
 
         var status = await HstsChecker.TryGetStatusFromStreamAsync(sslStream,
             new Uri($"https://localhost:{port}/"), timeout.Token);
