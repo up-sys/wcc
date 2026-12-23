@@ -5,7 +5,7 @@ using Wcc.Checks;
 namespace Wcc.Cli;
 
 internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays, bool ShowElapsedTime,
-    bool FailOnError, int TimeoutSeconds, int Parallelism)
+    bool FailOnError, int? FailOnExpiringDays, int TimeoutSeconds, int Parallelism)
 {
     internal static int Parse(string[] args, TextWriter error, out AppConfig? config)
     {
@@ -36,6 +36,11 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
         {
             Description = "Exit with a nonzero code on TLS failures or invalid DNSSEC"
         };
+        var failOnExpiringOption = new Option<int?>("--fail-on-expiring")
+        {
+            Description = "Exit with a nonzero code when a certificate expires within this many calendar days",
+            HelpName = "days"
+        };
         var timeoutOption = new Option<int>("--timeout")
         {
             Description = "Seconds to wait for each DNS, TLS and HTTPS check",
@@ -54,6 +59,7 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
             elapsedTimeOption,
             remainingDaysOption,
             failOnErrorOption,
+            failOnExpiringOption,
             timeoutOption,
             parallelismOption
         };
@@ -63,11 +69,12 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
         {
             var file = parseResult.GetValue(fileOption);
             var remainingDays = parseResult.GetValue(remainingDaysOption);
+            var failOnExpiringDays = parseResult.GetValue(failOnExpiringOption);
             var timeoutSeconds = parseResult.GetValue(timeoutOption);
             var parallelism = parseResult.GetValue(parallelismOption);
             var arguments = parseResult.GetRequiredValue(urlsArgument);
 
-            if (!IsValidRanges(remainingDays, timeoutSeconds, parallelism, error)) return 1;
+            if (!IsValidRanges(remainingDays, failOnExpiringDays, timeoutSeconds, parallelism, error)) return 1;
 
             List<Uri> urls;
             if (!TryParseTargets(arguments, error, out urls)) return 1;
@@ -83,7 +90,7 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
 
             parsedConfig = new AppConfig(urls, remainingDays,
                 parseResult.GetValue(elapsedTimeOption), parseResult.GetValue(failOnErrorOption),
-                timeoutSeconds, parallelism);
+                failOnExpiringDays, timeoutSeconds, parallelism);
             return 0;
         });
 
@@ -107,11 +114,18 @@ internal sealed record AppConfig(IReadOnlyList<Uri> Urls, int? ShowRemainingDays
         return escaped;
     }
 
-    private static bool IsValidRanges(int? remainingDays, int timeoutSeconds, int parallelism, TextWriter error)
+    private static bool IsValidRanges(int? remainingDays, int? failOnExpiringDays, int timeoutSeconds, int parallelism,
+        TextWriter error)
     {
         if (remainingDays < 0)
         {
             error.WriteLine("Remaining days must be zero or more.");
+            return false;
+        }
+
+        if (failOnExpiringDays < 0)
+        {
+            error.WriteLine("Days for --fail-on-expiring must be zero or more.");
             return false;
         }
 

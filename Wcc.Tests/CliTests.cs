@@ -156,6 +156,22 @@ public class CliTests
     }
 
     [Fact]
+    public void ParsesFailOnExpiring()
+    {
+        using var error = new StringWriter();
+
+        Assert.Equal(0, AppConfig.Parse(["example.com"], error, out var config));
+        Assert.Null(config!.FailOnExpiringDays);
+        Assert.Equal(0, AppConfig.Parse(["example.com", "--fail-on-expiring", "14"], error, out config));
+        Assert.Equal(14, config!.FailOnExpiringDays);
+        Assert.Null(config.ShowRemainingDays);
+
+        Assert.Equal(1, AppConfig.Parse(["example.com", "--fail-on-expiring", "-1"], error, out config));
+        Assert.Null(config);
+        Assert.Contains("--fail-on-expiring must be zero or more", error.ToString());
+    }
+
+    [Fact]
     public void DuplicateTargetsAreCheckedOnce()
     {
         var path = Path.GetTempFileName();

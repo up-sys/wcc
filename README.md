@@ -17,6 +17,9 @@ wcc -f sites.txt -d 14
 
 # Return an error code on connection problems or invalid DNSSEC
 wcc -f sites.txt --fail-on-error
+
+# Monitoring: also return an error code when a certificate expires within 14 days
+wcc -f sites.txt --fail-on-error --fail-on-expiring 14
 ```
 
 You can enter a hostname, an IP address, or a full URL, with an optional port
@@ -33,6 +36,7 @@ Press Ctrl+C during a run to cancel ongoing checks and exit with code 130.
 | `-t`, `--elapsed-time` | Shows how long the checks took. |
 | `-d`, `--remaining-days <days>` | Shows certificates with that many calendar days left or fewer. Use `-d 0` for certificates expiring today or already expired. Results with no expiration date stay visible. |
 | `--fail-on-error` | Exits with code 1 on a DNS lookup, connection, or TLS check failure, or if DNSSEC is invalid. Only a missing address for one IP version is tolerated, and then the other version must pass its TLS check. A connection failure on one IP version, such as an IPv6 timeout while IPv4 succeeds, still fails the run. Failed checks stay visible when filtering by expiration. |
+| `--fail-on-expiring <days>` | Exits with code 1 if a certificate has that many calendar days left or fewer, or has already expired. Such certificates stay visible when filtering by expiration. A result with no expiration date does not count, so add `--fail-on-error` to catch sites that could not be checked. |
 | `--timeout <seconds>` | Seconds to wait for each DNS, TLS and HTTPS check. Defaults to 10. |
 | `--parallelism <count>` | Maximum number of targets checked at the same time. Defaults to 20. |
 | `-?`, `-h`, `--help` | Shows command help. |

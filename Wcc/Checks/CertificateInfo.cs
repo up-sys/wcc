@@ -34,6 +34,11 @@ internal sealed record CertificateInfo(Uri Url, TlsCheck Primary, TlsCheck? IPv6
         ? DateOnly.FromDateTime(date).DayNumber - today.DayNumber
         : null;
 
+    /// <summary>
+    /// Unlike the display filter, a missing limit or expiration date never matches.
+    /// </summary>
+    internal bool ExpiresWithin(DateOnly today, int? limit) => RemainingDays(today) <= limit;
+
     internal bool MatchesExpirationFilter(DateOnly today, int? limit) =>
         limit == null || RemainingDays(today) is not { } days || days <= limit.Value;
 }

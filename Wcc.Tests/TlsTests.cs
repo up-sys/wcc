@@ -80,10 +80,13 @@ public class TlsTests
     }
 
     [Theory]
-    [InlineData(false, 0)]
-    [InlineData(true, 1)]
-    public async Task CliKeepsTlsFailuresVisibleThroughExpirationFilterOnlyWithFailOnError(
-        bool failOnError, int expectedExitCode)
+    [InlineData(null, 0)]
+    [InlineData("--fail-on-error", 1)]
+    // The certificate has about 30 days left; the margin tolerates time zone changes.
+    [InlineData("--fail-on-expiring=28", 0)]
+    [InlineData("--fail-on-expiring=32", 1)]
+    public async Task CliShowsResultsThatFailTheRunDespiteTheExpirationFilter(
+        string? failOption, int expectedExitCode)
     {
         using var key = RSA.Create(2048);
         var host = IPAddress.Loopback.ToString();
@@ -98,9 +101,10 @@ public class TlsTests
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var url = $"https://{host}:{port}";
 
-        using var process = failOnError
-            ? StartCli(url, "--remaining-days", "0", "--fail-on-error", "--elapsed-time")
-            : StartCli(url, "--remaining-days", "0");
+        var failsRun = expectedExitCode != 0;
+        string[] options = failOption is null ? [] : [failOption];
+        using var process = StartCli([url, "--remaining-days", "0", .. options,
+            .. failsRun ? ["--elapsed-time"] : Array.Empty<string>()]);
         var server = ServeCertificatesAsync(listener, windowsCertificate ?? certificate, timeout.Token);
         try
         {
@@ -110,7 +114,7 @@ public class TlsTests
             var output = await outputTask;
             Assert.Empty(await errorTask);
             Assert.Equal(expectedExitCode, process.ExitCode);
-            if (failOnError)
+            if (failsRun)
             {
                 Assert.Contains(url, output);
                 Assert.Contains("Untrusted issuer", output);

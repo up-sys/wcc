@@ -75,8 +75,12 @@ internal static class Program
             return 130;
         }
 
+        // Whatever fails the run stays visible regardless of the expiration filter.
+        bool FailsRun(CertificateInfo info) => (config.FailOnError && info.HasFailure) ||
+                                               info.ExpiresWithin(today, config.FailOnExpiringDays);
+
         var results = certificateInfos
-            .Where(info => (config.FailOnError && info.HasFailure) || info.MatchesExpirationFilter(today, config.ShowRemainingDays))
+            .Where(info => FailsRun(info) || info.MatchesExpirationFilter(today, config.ShowRemainingDays))
             .OrderByDescending(info => info.ExpirationDate)
             .ThenBy(info => info.Url.OriginalString, StringComparer.Ordinal);
 
@@ -93,6 +97,6 @@ internal static class Program
             Console.WriteLine($"Time elapsed: {ElapsedTime.Format(stopwatch.Elapsed)}");
         }
 
-        return config.FailOnError && certificateInfos.Any(info => info.HasFailure) ? 1 : 0;
+        return certificateInfos.Any(FailsRun) ? 1 : 0;
     }
 }

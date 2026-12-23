@@ -25,6 +25,23 @@ public class CertificateInfoTests
         Assert.Equal(included, info.MatchesExpirationFilter(Today, limit));
     }
 
+    [Theory]
+    [InlineData(-1, 0, true)]
+    [InlineData(0, 0, true)]
+    [InlineData(14, 14, true)]
+    [InlineData(15, 14, false)]
+    [InlineData(-1, null, false)]
+    [InlineData(null, 14, false)]
+    public void ExpiresWithinNeedsBothALimitAndAnExpirationDate(int? days, int? limit, bool expected)
+    {
+        var check = days is { } offset
+            ? new TlsCheck(Certificate(offset, "Issuer"))
+            : new TlsCheck(Failure: "Connection refused");
+        var info = new CertificateInfo(Url, check, null, DnssecStatus.Unknown);
+
+        Assert.Equal(expected, info.ExpiresWithin(Today, limit));
+    }
+
     [Fact]
     public void FailedCheckWithoutCertificateStaysVisible()
     {
