@@ -57,7 +57,18 @@ public class ConsoleOutputTests
         Assert.Contains("DNSSEC unsigned  HSTS preload", output);
     }
 
-    private static string Render(CertificateInfo info)
+    [Theory]
+[InlineData(0, 547, "0s 547ms")]
+[InlineData(65, 0, "65s 0ms")]
+[InlineData(3600, 0, "1h 0m 0s")]
+[InlineData(7325, 250, "2h 2m 5s")]
+public void FormatsElapsedTime(int seconds, int milliseconds, string expected)
+{
+    var elapsed = TimeSpan.FromSeconds(seconds).Add(TimeSpan.FromMilliseconds(milliseconds));
+    Assert.Equal(expected, ElapsedTime.Format(elapsed));
+}
+
+private static string Render(CertificateInfo info)
     {
         var table = new Table();
         table.AddRow(CertificateConsoleFormatter.ToRow(info, Today));

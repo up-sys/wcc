@@ -89,9 +89,7 @@ internal static class Program
 
         if (config.ShowElapsedTime)
         {
-            var elapsed = stopwatch.Elapsed;
-            var seconds = elapsed.Ticks / TimeSpan.TicksPerSecond;
-            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Time elapsed: {seconds}s {elapsed.Milliseconds}ms"));
+            Console.WriteLine($"Time elapsed: {ElapsedTime.Format(stopwatch.Elapsed)}");
         }
 
         return config.FailOnError && certificateInfos.Any(info => info.HasFailure) ? 1 : 0;
