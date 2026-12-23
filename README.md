@@ -64,8 +64,10 @@ Time elapsed: 0s 547ms
 | `No address`, `Expired certificate`, `Hostname mismatch`, etc. | The reason a connection could not complete its TLS check. | Red |
 | `Certificates differ` | IPv4 and IPv6 presented different certificates. The expiration date and issuer shown come from the certificate that expires first. | Red |
 
-When IPv6 is available on your machine, `wcc` shows separate results for IPv4
-and IPv6. Otherwise it shows a single TLS result.
+When your machine can reach the internet over both IPv4 and IPv6, `wcc` shows
+separate results for each. Otherwise it shows a single TLS result. A local-only
+IPv6 address (`fc00::/7`), which VPNs and Docker often assign, does not count as
+IPv6 access.
 
 Sites that require TLS 1.1 or older are reported when the operating system
 allows offering deprecated protocols. Where the system forbids them, such

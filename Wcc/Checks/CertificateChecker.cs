@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
-using System.Net.NetworkInformation;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -13,7 +12,7 @@ namespace Wcc.Checks;
 
 internal static class CertificateChecker
 {
-    private static readonly Lazy<bool> CheckIPv6 = new(HasUsableIPv6Address);
+    private static readonly Lazy<bool> HasBothProtocols = new(NetworkProbe.HasBothProtocols);
 
     internal static async Task<CertificateInfo> GetCertificateInfoAsync(Uri url, CancellationToken cancellationToken,
         TimeSpan timeout = default)
@@ -34,7 +33,7 @@ internal static class CertificateChecker
         CancellationToken cancellationToken)
     {
         if (timeout == default) timeout = NetworkDefaults.Timeout;
-        var checkProtocols = CheckIPv6.Value;
+        var checkProtocols = HasBothProtocols.Value;
         var dnssecTask = DnssecChecker.GetStatusAsync(url.IdnHost, cancellationToken, timeout);
         // Read the HSTS header from the established TLS connection when possible; a separate
         // HTTPS request runs only when the TLS check cannot provide an answer.
@@ -293,32 +292,4 @@ internal static class CertificateChecker
 
         return builder.ToString();
     }
-
-    private static bool HasUsableIPv6Address()
-    {
-        if (!Socket.OSSupportsIPv6)
-        {
-            return false;
-        }
-
-        try
-        {
-            return NetworkInterface.GetAllNetworkInterfaces().Any(network =>
-                network.OperationalStatus == OperationalStatus.Up &&
-                network.NetworkInterfaceType != NetworkInterfaceType.Loopback &&
-                network.GetIPProperties().UnicastAddresses.Any(unicast =>
-                {
-                    var address = unicast.Address;
-                    return address.AddressFamily == AddressFamily.InterNetworkV6 &&
-                           !IPAddress.IsLoopback(address) &&
-                           address is { IsIPv6LinkLocal: false, IsIPv6SiteLocal: false, IsIPv6Multicast: false, IsIPv4MappedToIPv6: false } &&
-                           !address.Equals(IPAddress.IPv6Any);
-                }));
-        }
-        catch (NetworkInformationException)
-        {
-            return false;
-        }
-    }
-
 }
