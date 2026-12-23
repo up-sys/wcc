@@ -6,6 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>wcc</AssemblyName>
+    <!-- Development builds report this version; release packaging overrides it from the git tag. -->
+    <Version>1.0.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
