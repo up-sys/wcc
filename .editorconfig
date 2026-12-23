@@ -28,5 +28,4 @@ csharp_style_prefer_switch_expression = true
 csharp_style_prefer_pattern_matching = true
 csharp_style_prefer_not_pattern = true
 csharp_style_prefer_primary_constructors = true
-csharp_style_namespace_declarations = file_scoped
 dotnet_style_require_accessibility_modifiers = for_non_interface_members:suggestion

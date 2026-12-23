@@ -1,4 +1,4 @@
-﻿namespace Wcc.Output;
+namespace Wcc.Output;
 
 internal class Table
 {
