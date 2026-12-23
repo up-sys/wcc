@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Security;
@@ -6,6 +7,7 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 
 namespace Wcc.Checks;
 
@@ -268,11 +270,28 @@ internal static class CertificateChecker
             if (!name.HasMultipleElements && name.GetSingleElementType().Value == "2.5.4.10" &&
                 name.GetSingleElementValue() is { Length: > 0 } organization)
             {
-                return organization;
+                return ReplaceUnprintable(organization);
             }
         }
 
-        return $"[{issuer.Name}]";
+        return $"[{ReplaceUnprintable(issuer.Name)}]";
+    }
+
+    /// <summary>
+    /// The server controls the issuer text, so escape sequences, line breaks and invisible
+    /// formatting characters must not reach the terminal.
+    /// </summary>
+    private static string ReplaceUnprintable(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        foreach (var rune in value.EnumerateRunes())
+        {
+            var unprintable = Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format
+                or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
+            builder.Append(unprintable ? Rune.ReplacementChar : rune);
+        }
+
+        return builder.ToString();
     }
 
     private static bool HasUsableIPv6Address()

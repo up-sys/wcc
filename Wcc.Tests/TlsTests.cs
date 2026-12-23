@@ -239,6 +239,19 @@ public class TlsTests
     }
 
     [Fact]
+    public async Task ReplacesUnprintableCharactersInTheIssuer()
+    {
+        using var key = RSA.Create(2048);
+        var request = CreateServerRequest(key, "localhost", "Evil\u001b[2J\r\n\u202eCA é");
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),
+            DateTimeOffset.UtcNow.AddDays(1));
+
+        var check = await CheckServerAsync(certificate, "localhost");
+
+        Assert.Equal("Evil\ufffd[2J\ufffd\ufffd\ufffdCA é", check.Certificate!.Issuer);
+    }
+
+    [Fact]
     public async Task ReportsAnUnexpectedErrorAsAFailureOfThatTarget()
     {
         // The resolver throws for the unspecified address; the command line rejects it earlier.
@@ -369,9 +382,13 @@ public class TlsTests
         }
     }
 
-    private static CertificateRequest CreateServerRequest(RSA key, string name)
+    private static CertificateRequest CreateServerRequest(RSA key, string name,
+        string organization = "wcc tests")
     {
-        var request = new CertificateRequest("CN=Local TLS, O=wcc tests", key, HashAlgorithmName.SHA256,
+        var subject = new X500DistinguishedNameBuilder();
+        subject.AddOrganizationName(organization);
+        subject.AddCommonName("Local TLS");
+        var request = new CertificateRequest(subject.Build(), key, HashAlgorithmName.SHA256,
             RSASignaturePadding.Pkcs1);
         var serverNames = new SubjectAlternativeNameBuilder();
         if (IPAddress.TryParse(name, out var address))
